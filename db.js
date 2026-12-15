@@ -1,0 +1,102 @@
+/* ===== Data layer ONLINE: server API + SSE real-time (pengganti localStorage/IndexedDB) ===== */
+const DB = (() => {
+  const clientId = 'c' + Math.random().toString(36).slice(2, 10);
+  let state = {};
+  let rev = 0;
+  let authed = false;
+  let pushT = null;
+  let es = null;
+
+  async function api(path, method, body) {
+    const r = await fetch(path, {
+      method: method || 'GET',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Id': clientId },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    if (r.status === 401 && authed) { location.reload(); throw new Error('Sesi berakhir'); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    return d;
+  }
+
+  function applyState(fresh) {
+    for (const k in state) delete state[k];
+    Object.assign(state, fresh);
+  }
+
+  async function init() {
+    const d = await api('/api/state');
+    if (d.ok) { applyState(d.state); rev = d.rev; authed = true; openEvents(); }
+    else { applyState({ users: d.users || [] }); authed = false; }
+    return authed;
+  }
+
+  async function login(userId, pin) {
+    const d = await api('/api/login', 'POST', { userId, pin });
+    applyState(d.state); rev = d.rev; authed = true; openEvents();
+    return d;
+  }
+
+  async function logout() { try { await api('/api/logout', 'POST', {}); } catch {} location.reload(); }
+
+  async function changePin(oldPin, newPin) { return api('/api/pin', 'POST', { old: oldPin, new: newPin }); }
+
+  /* ---- sinkronisasi perubahan ke server (debounce) ---- */
+  function save() {
+    if (!authed) return;
+    clearTimeout(pushT);
+    pushT = setTimeout(push, 350);
+  }
+  async function push() {
+    if (!authed) return;
+    try { const d = await api('/api/state', 'PUT', { state, rev }); rev = d.rev; }
+    catch (e) { window.dispatchEvent(new CustomEvent('sync-error', { detail: e.message })); }
+  }
+  window.addEventListener('beforeunload', () => {
+    if (!authed || !pushT) return;
+    clearTimeout(pushT);
+    try { fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client-Id': clientId }, body: JSON.stringify({ state, rev }), keepalive: true }); } catch {}
+  });
+
+  /* ---- SSE: perubahan dari perangkat lain -> segarkan otomatis ---- */
+  function openEvents() {
+    if (es) es.close();
+    es = new EventSource('/api/events?cid=' + clientId);
+    es.onmessage = async (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type !== 'update' || m.origin === clientId) return;
+      try { const d = await api('/api/state'); if (d.ok) { applyState(d.state); rev = d.rev; window.dispatchEvent(new CustomEvent('remote-update')); } } catch {}
+    };
+  }
+
+  function get() { return state; }
+
+  function nextNo(kind, prefix) {
+    const c = state.counters;
+    const n = (c[kind] || 1);
+    c[kind] = n + 1; save();
+    const d = new Date(), p = (x) => String(x).padStart(2, '0');
+    return `${prefix}${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${String(n).padStart(3, '0')}`;
+  }
+
+  /* ---- media di server ---- */
+  function blobToDataURL(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
+  async function putMedia(rec) {
+    const data = await blobToDataURL(rec.blob);
+    return api('/api/media', 'POST', { id: rec.id, sjId: rec.sjId, momen: rec.momen, kind: rec.kind, ts: rec.ts, data });
+  }
+  async function listMedia(sjId) { const d = await api('/api/media?sjId=' + encodeURIComponent(sjId || '')); return d.items || []; }
+  async function getMedia(id) { const list = await listMedia(); return list.find(m => m.id === id); }
+  async function delMedia(id) { return api('/api/media/' + encodeURIComponent(id), 'DELETE'); }
+
+  /* ---- export / import (admin) ---- */
+  async function exportAll(includeMedia) { return api('/api/export?media=' + (includeMedia ? '1' : '0')); }
+  async function importAll(obj) {
+    const media = obj._media; delete obj._media;
+    await api('/api/import', 'POST', { state: obj });
+    if (Array.isArray(media)) for (const it of media) { try { await api('/api/media', 'POST', { id: it.id, sjId: it.sjId, momen: it.momen, kind: it.kind, ts: it.ts, data: it.data }); } catch {} }
+    const d = await api('/api/state'); if (d.ok) { applyState(d.state); rev = d.rev; }
+  }
+
+  return { get, save, nextNo, init, login, logout, changePin, putMedia, getMedia, delMedia, listMedia, exportAll, importAll };
+})();

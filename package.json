@@ -1,0 +1,9 @@
+{
+  "name": "abadi-tms-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplikasi online operasional & ekspedisi PT Abadi Transport Nusindo (multi-perangkat, tracking real-time)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=22" }
+}

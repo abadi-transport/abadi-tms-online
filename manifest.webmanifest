@@ -1,0 +1,18 @@
+{
+  "name": "ATN System Informasi (ASI)",
+  "short_name": "ASI Online",
+  "description": "ATN System Informasi (ASI) — aplikasi online pencatatan harian transaksi, pengiriman, dan keuangan PT Abadi Transport Nusindo — multi-perangkat, tracking real-time.",
+  "id": "/abadi-tms-online/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#004282",
+  "theme_color": "#004282",
+  "lang": "id",
+  "icons": [
+    { "src": "icons/logo-atn.jpg", "sizes": "1536x1024", "type": "image/jpeg", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,339 @@
+/* ===== PT Abadi Transport Nusindo — Server Online (Node.js 22, tanpa dependensi) =====
+   Mode penyimpanan:
+   1. FILE (default): data di folder DATA_DIR (cocok untuk VPS / lokal / hosting ber-disk).
+   2. SUPABASE: set env SUPABASE_URL + SUPABASE_SERVICE_KEY (cocok untuk Render gratis —
+      data tetap aman walau server restart). Lihat README-DEPLOY.md.
+*/
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = Number(process.env.PORT || 8081);
+const HOST = process.env.HOST || '0.0.0.0';
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const PUB = path.join(__dirname, 'public');
+const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY || '';
+const SB_MODE = !!(SB_URL && SB_KEY);
+const MAX_BODY = 60 * 1024 * 1024; // 60 MB (video)
+
+/* ---------- seed state (sama dengan aplikasi offline) ---------- */
+const seed = () => ({
+  company: {
+    name: 'PT ABADI TRANSPORT NUSINDO',
+    npwp: '1000 0000 1138 4921',
+    address: 'Jl. Raya Mataram–Sikur, Dasan Makmur, Desa Aik Dareq, Kec. Batukliang, Kab. Lombok Tengah, Provinsi Nusa Tenggara Barat',
+    phone: '0878-6220-8609',
+    website: 'www.abaditransportnusindo.com'
+  },
+  users: [
+    { id: 'u_admin', name: 'Admin 1', role: 'admin', username: 'admin1', pin: '1111', phone: '' },
+    { id: 'u_admin2', name: 'Admin 2', role: 'staff', username: 'admin2', pin: '2222', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
+    { id: 'u_drv1', name: 'Driver 1', role: 'driver', username: 'driver1', pin: '3333', phone: '' }
+  ],
+  customers: [], vehicles: [], destinations: [], orders: [], dispatches: [], sj: [], routes: [], positions: {},
+  expenses: [], invoices: [], payments: [], assets: [], debts: [],
+  cashAccounts: [
+    { id: 'ca_besar', name: 'Kas Besar (Total Omset)', type: 'besar', opening: 0, budget: 0, period: 'bulanan' },
+    { id: 'ca_kecil', name: 'Kas Kecil (Operasional)', type: 'kecil', opening: 0, budget: 0, period: 'mingguan' },
+    { id: 'ca_bank', name: 'Bank', type: 'bank', opening: 0, budget: 0, period: 'bulanan' }
+  ],
+  cashTx: [], audits: [], finance: { modal: 0, kasAwal: 0 }, stock: [],
+  tax: { pph23Rate: 2, ppnRate: 11, defaultPungut: true, pkp: false },
+  counters: { order: 1, dispatch: 1, sj: 1, invoice: 1, expense: 1, stock: 1, payment: 1, asset: 1, debt: 1, cash: 1, audit: 1 },
+  session: null
+});
+
+let state = seed();
+let mediaMeta = [];          // [{id,sjId,momen,kind,ts,mime,uploadedBy}]
+let sessions = {};           // token -> userId
+let rev = 0;
+const sseClients = new Set();
+
+/* ---------- penyimpanan: file ---------- */
+function fileEnsure() { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.mkdirSync(path.join(DATA_DIR, 'media'), { recursive: true }); }
+function fileRead(name, fallback) { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, name), 'utf8')); } catch { return fallback; } }
+function fileWrite(name, obj) { const p = path.join(DATA_DIR, name); const t = p + '.tmp'; fs.writeFileSync(t, JSON.stringify(obj)); fs.renameSync(t, p); }
+
+/* ---------- penyimpanan: supabase (REST, tanpa dependensi) ---------- */
+async function sb(pathname, method, body, headers) {
+  const r = await fetch(SB_URL + pathname, {
+    method,
+    headers: Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, headers || {}),
+    body: body === undefined ? undefined : (Buffer.isBuffer(body) ? body : JSON.stringify(body))
+  });
+  if (!r.ok && r.status !== 409) { const t = await r.text(); throw new Error('Supabase ' + r.status + ': ' + t.slice(0, 300)); }
+  const ct = r.headers.get('content-type') || '';
+  return ct.includes('json') ? r.json() : r.arrayBuffer();
+}
+async function sbLoadRow(id) { const rows = await sb('/rest/v1/app_state?id=eq.' + id + '&select=data,rev', 'GET'); return rows && rows[0]; }
+async function sbSaveRow(id, data, r) { await sb('/rest/v1/app_state', 'POST', [{ id, data, rev: r }], { Prefer: 'resolution=merge-duplicates' }); }
+
+/* ---------- persist (debounce) ---------- */
+let persistT = null;
+function persist() {
+  clearTimeout(persistT);
+  persistT = setTimeout(async () => {
+    try {
+      if (SB_MODE) { await sbSaveRow('main', state, rev); await sbSaveRow('sessions', sessions, 0); }
+      else { fileWrite('state.json', { state, rev }); fileWrite('sessions.json', sessions); }
+    } catch (e) { console.error('Gagal menyimpan:', e.message); }
+  }, 400);
+}
+function persistMedia() {
+  if (SB_MODE) {
+    // upsert semua meta (jumlah kecil) — sederhana & idempoten
+    sb('/rest/v1/app_media', 'POST', mediaMeta.map(m => ({ id: m.id, meta: m })), { Prefer: 'resolution=merge-duplicates' }).catch(e => console.error('media meta:', e.message));
+  } else fileWrite('media.json', mediaMeta);
+}
+function bump(origin) { rev++; persist(); broadcast({ type: 'update', rev, origin }); }
+function broadcast(obj) { const msg = 'data: ' + JSON.stringify(obj) + '\n\n'; for (const c of sseClients) { try { c.res.write(msg); } catch {} } }
+
+/* ---------- util http ---------- */
+function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, headers || {})); res.end(b); }
+function readBody(req) { return new Promise((res, rej) => { const chunks = []; let n = 0; req.on('data', c => { n += c.length; if (n > MAX_BODY) { rej(new Error('body terlalu besar')); req.destroy(); } else chunks.push(c); }); req.on('end', () => res(Buffer.concat(chunks))); req.on('error', rej); }); }
+function parseCookies(req) { const out = {}; (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) out[p.slice(0, i).trim()] = p.slice(i + 1).trim(); }); return out; }
+function authUser(req) { const t = parseCookies(req).sid; const uid = t && sessions[t]; return uid ? state.users.find(u => u.id === uid) : null; }
+const clientIdOf = (req) => req.headers['x-client-id'] || '';
+
+/* ---------- state untuk klien (PIN tidak pernah dikirim; driver tanpa data keuangan) ---------- */
+function clientState(user) {
+  const out = JSON.parse(JSON.stringify(state));
+  out.session = user.id;
+  out.users = out.users.map(u => { const c = Object.assign({}, u); delete c.pin; return c; });
+  if (user.role === 'driver') {
+    out.invoices = []; out.payments = []; out.expenses = []; out.debts = [];
+    out.cashAccounts = []; out.cashTx = []; out.audits = []; out.assets = [];
+    out.finance = { modal: 0, kasAwal: 0 };
+  }
+  return out;
+}
+
+/* ---------- guard merge per peran (keamanan data) ---------- */
+const PERM_COLLECTIONS = {
+  orders: ['orders'], dispatch: ['dispatches'], sj: ['sj', 'positions'], tracking: ['positions'],
+  routes: ['routes'], expenses: ['expenses', 'cashTx'], expShort: ['expenses', 'cashTx'], expLong: ['expenses', 'cashTx'],
+  invoices: ['invoices'], payments: ['payments', 'invoices', 'cashTx'], debts: ['debts', 'expenses', 'cashTx'],
+  cash: ['cashAccounts', 'cashTx'], audit: ['audits', 'stock', 'cashAccounts', 'cashTx'], stock: ['stock'], assets: ['assets']
+};
+function maxCounters(a, b) { const out = Object.assign({}, a); for (const k in (b || {})) out[k] = Math.max(Number(out[k]) || 0, Number(b[k]) || 0); return out; }
+function mergeState(incoming, user) {
+  const inc = JSON.parse(JSON.stringify(incoming || {}));
+  delete inc.session;
+  let out;
+  if (user.role === 'admin') {
+    out = Object.assign({}, state, inc);
+  } else if (user.role === 'staff') {
+    out = Object.assign({}, state);
+    const perms = Array.isArray(user.perms) ? user.perms : [];
+    if (perms.includes('settings')) out = Object.assign({}, state, inc);
+    else { const allow = new Set(); perms.forEach(p => (PERM_COLLECTIONS[p] || []).forEach(c => allow.add(c))); for (const c of allow) if (c in inc) out[c] = inc[c]; }
+  } else { // driver: hanya data tugasnya sendiri
+    out = Object.assign({}, state);
+    const mineD = new Set(state.dispatches.filter(d => d.driverId === user.id).map(d => d.id));
+    const mineSJ = new Set(state.sj.filter(s => s.driverId === user.id).map(s => s.id));
+    if (Array.isArray(inc.dispatches)) out.dispatches = state.dispatches.map(d => { const u = inc.dispatches.find(x => x.id === d.id); return (u && d.driverId === user.id) ? u : d; });
+    if (Array.isArray(inc.sj)) {
+      out.sj = state.sj.map(s => { const u = inc.sj.find(x => x.id === s.id); return (u && s.driverId === user.id) ? u : s; });
+      inc.sj.forEach(s => { if (s.driverId === user.id && !out.sj.some(x => x.id === s.id)) out.sj.push(s); }); // autoSJ saat konfirmasi
+    }
+    if (Array.isArray(inc.orders)) out.orders = state.orders.map(o => { const u = inc.orders.find(x => x.id === o.id); if (!u) return o; const linked = state.dispatches.some(d => d.orderId === o.id && d.driverId === user.id); return linked ? Object.assign({}, o, { status: u.status }) : o; });
+    if (inc.positions && typeof inc.positions === 'object') { out.positions = Object.assign({}, state.positions); for (const k in inc.positions) if (mineSJ.has(k) || out.sj.some(s => s.id === k && s.driverId === user.id)) out.positions[k] = inc.positions[k]; }
+  }
+  // PIN tidak dikirim ke klien — pertahankan PIN tersimpan saat admin menyimpan users
+  if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; return u; });
+  out.counters = maxCounters(state.counters, inc.counters);
+  out.session = null;
+  return out;
+}
+
+/* ---------- media ---------- */
+function dataUrlToBuf(u) { const m = /^data:([^;]+);base64,(.*)$/s.exec(u || ''); if (!m) throw new Error('dataURL tidak valid'); return { mime: m[1], buf: Buffer.from(m[2], 'base64') }; }
+async function mediaStore(id, buf, mime) {
+  if (SB_MODE) await sb('/storage/v1/object/media/' + encodeURIComponent(id), 'POST', buf, { 'Content-Type': mime, 'x-upsert': 'true' });
+  else fs.writeFileSync(path.join(DATA_DIR, 'media', id), buf);
+}
+async function mediaRead(id) {
+  if (SB_MODE) { const ab = await sb('/storage/v1/object/media/' + encodeURIComponent(id), 'GET'); return Buffer.from(ab); }
+  return fs.readFileSync(path.join(DATA_DIR, 'media', id));
+}
+async function mediaRemove(id) {
+  if (SB_MODE) { await sb('/storage/v1/object/media/' + encodeURIComponent(id), 'DELETE'); await sb('/rest/v1/app_media?id=eq.' + encodeURIComponent(id), 'DELETE'); }
+  else { try { fs.unlinkSync(path.join(DATA_DIR, 'media', id)); } catch {} }
+}
+
+/* ---------- routing API ---------- */
+async function handleApi(req, res, url) {
+  const p = url.pathname;
+  const user = authUser(req);
+
+  // publik: lacak pengiriman untuk pelanggan (tanpa login)
+  if (p === '/api/public/track' && req.method === 'GET') {
+    const no = (url.searchParams.get('no') || '').trim().toLowerCase();
+    const s = state.sj.find(x => String(x.no).toLowerCase() === no && x.status !== 'batal');
+    if (!s) return send(res, 404, { ok: false, error: 'Surat jalan tidak ditemukan' });
+    return send(res, 200, { ok: true, company: state.company.name, no: s.no, status: s.status, origin: s.origin, dest: s.dest, plate: s.plate, driverName: s.driverName || (state.users.find(u => u.id === s.driverId) || {}).name || '', custName: s.custName, date: s.date, positions: state.positions[s.id] || [] });
+  }
+
+  if (p === '/api/state' && req.method === 'GET') {
+    if (!user) return send(res, 200, { ok: false, users: state.users.map(u => ({ id: u.id, name: u.name, role: u.role })) });
+    return send(res, 200, { ok: true, rev, state: clientState(user) });
+  }
+
+  if (p === '/api/login' && req.method === 'POST') {
+    const b = JSON.parse((await readBody(req)).toString() || '{}');
+    const u = state.users.find(x => x.id === b.userId);
+    if (!u || String(b.pin) !== String(u.pin)) return send(res, 401, { ok: false, error: 'PIN salah' });
+    const token = crypto.randomBytes(24).toString('hex');
+    sessions[token] = u.id; persist();
+    return send(res, 200, { ok: true, rev, state: clientState(u) }, { 'Set-Cookie': 'sid=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000' });
+  }
+
+  if (p === '/api/logout' && req.method === 'POST') {
+    const t = parseCookies(req).sid; if (t) { delete sessions[t]; persist(); }
+    return send(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; Path=/; HttpOnly; Max-Age=0' });
+  }
+
+  if (!user) return send(res, 401, { ok: false, error: 'Belum login' });
+
+  if (p === '/api/state' && req.method === 'PUT') {
+    const b = JSON.parse((await readBody(req)).toString() || '{}');
+    state = mergeState(b.state, user);
+    bump(clientIdOf(req));
+    return send(res, 200, { ok: true, rev });
+  }
+
+  if (p === '/api/pin' && req.method === 'POST') {
+    const b = JSON.parse((await readBody(req)).toString() || '{}');
+    if (String(b.old) !== String(user.pin)) return send(res, 400, { ok: false, error: 'PIN lama salah' });
+    if (!/^\d{4,6}$/.test(String(b.new || ''))) return send(res, 400, { ok: false, error: 'PIN baru harus 4–6 angka' });
+    user.pin = String(b.new); bump(clientIdOf(req));
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/events' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 3000\n\n');
+    const c = { res, uid: user.id, cid: url.searchParams.get('cid') || '' };
+    sseClients.add(c);
+    const hb = setInterval(() => { try { res.write(': hb\n\n'); } catch {} }, 25000);
+    req.on('close', () => { clearInterval(hb); sseClients.delete(c); });
+    return;
+  }
+
+  if (p === '/api/media' && req.method === 'POST') {
+    const b = JSON.parse((await readBody(req)).toString() || '{}');
+    if (!b.id || !b.sjId || !b.data) return send(res, 400, { ok: false, error: 'data media tidak lengkap' });
+    const { mime, buf } = dataUrlToBuf(b.data);
+    await mediaStore(b.id, buf, mime);
+    mediaMeta = mediaMeta.filter(m => m.id !== b.id);
+    mediaMeta.push({ id: b.id, sjId: b.sjId, momen: b.momen || '', kind: b.kind || 'photo', ts: b.ts || new Date().toISOString(), mime, uploadedBy: user.id });
+    persistMedia(); bump(clientIdOf(req));
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/media' && req.method === 'GET') {
+    const sjId = url.searchParams.get('sjId') || '';
+    const list = mediaMeta.filter(m => !sjId || m.sjId === sjId).map(m => ({ id: m.id, sjId: m.sjId, momen: m.momen, kind: m.kind, ts: m.ts, url: '/api/media/' + m.id + '/file' }));
+    return send(res, 200, { ok: true, items: list });
+  }
+
+  const mFile = /^\/api\/media\/([\w-]+)\/file$/.exec(p);
+  if (mFile && req.method === 'GET') {
+    const meta = mediaMeta.find(m => m.id === mFile[1]);
+    if (!meta) return send(res, 404, { ok: false });
+    try { const buf = await mediaRead(meta.id); res.writeHead(200, { 'Content-Type': meta.mime || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400', 'Content-Length': buf.length }); return res.end(buf); }
+    catch { return send(res, 404, { ok: false }); }
+  }
+
+  const mDel = /^\/api\/media\/([\w-]+)$/.exec(p);
+  if (mDel && req.method === 'DELETE') {
+    const meta = mediaMeta.find(m => m.id === mDel[1]);
+    if (!meta) return send(res, 404, { ok: false });
+    if (user.role !== 'admin' && meta.uploadedBy !== user.id) return send(res, 403, { ok: false, error: 'Tidak berhak menghapus' });
+    await mediaRemove(meta.id);
+    mediaMeta = mediaMeta.filter(m => m.id !== meta.id);
+    persistMedia(); bump(clientIdOf(req));
+    return send(res, 200, { ok: true });
+  }
+
+  if (p === '/api/export' && req.method === 'GET') {
+    if (user.role !== 'admin') return send(res, 403, { ok: false });
+    const out = JSON.parse(JSON.stringify(state)); out.session = null;
+    if (url.searchParams.get('media') === '1') {
+      out._media = [];
+      for (const m of mediaMeta) { try { const buf = await mediaRead(m.id); out._media.push({ id: m.id, sjId: m.sjId, momen: m.momen, kind: m.kind, ts: m.ts, data: 'data:' + m.mime + ';base64,' + buf.toString('base64') }); } catch {} }
+    }
+    return send(res, 200, out);
+  }
+
+  if (p === '/api/import' && req.method === 'POST') {
+    if (user.role !== 'admin') return send(res, 403, { ok: false });
+    const b = JSON.parse((await readBody(req)).toString() || '{}');
+    if (!b.state || !Array.isArray(b.state.users)) return send(res, 400, { ok: false, error: 'File tidak valid' });
+    const base = seed(); const inc = b.state; delete inc._media; delete inc.session;
+    for (const k in base) if (!(k in inc)) inc[k] = base[k];
+    state = inc; bump(clientIdOf(req));
+    return send(res, 200, { ok: true, rev });
+  }
+
+  return send(res, 404, { ok: false, error: 'Endpoint tidak ada' });
+}
+
+/* ---------- statis ---------- */
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.json': 'application/json' };
+function serveStatic(req, res, url) {
+  let rel = decodeURIComponent(url.pathname);
+  if (rel === '/') rel = '/index.html';
+  const fp = path.normalize(path.join(PUB, rel));
+  if (!fp.startsWith(PUB)) { res.writeHead(403); return res.end(); }
+  fs.readFile(fp, (err, buf) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
+    const ext = path.extname(fp).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    res.end(buf);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
+    return serveStatic(req, res, url);
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) send(res, 500, { ok: false, error: e.message });
+    else try { res.end(); } catch {}
+  }
+});
+
+/* ---------- boot ---------- */
+(async () => {
+  if (SB_MODE) {
+    console.log('Mode penyimpanan: Supabase');
+    try {
+      await sb('/storage/v1/bucket', 'POST', { id: 'media', name: 'media', public: false }).catch(() => {});
+      const row = await sbLoadRow('main');
+      if (row && row.data) { state = row.data; rev = Number(row.rev) || 0; }
+      const srow = await sbLoadRow('sessions');
+      if (srow && srow.data) sessions = srow.data;
+      const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
+      if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
+      const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
+      if (!row) persist();
+    } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
+  } else {
+    console.log('Mode penyimpanan: file (' + DATA_DIR + ')');
+    fileEnsure();
+    const s = fileRead('state.json', null);
+    if (s && s.state) { state = s.state; rev = Number(s.rev) || 0; }
+    sessions = fileRead('sessions.json', {});
+    mediaMeta = fileRead('media.json', []);
+    const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
+    if (!s) persist();
+  }
+  server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
+})();

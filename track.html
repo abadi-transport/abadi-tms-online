@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#004282">
+<title>Lacak Pengiriman — PT Abadi Transport Nusindo</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style>
+  :root { --navy:#004282; --orange:#F37226; --bg:#f4f6f9; --line:#dde3ea; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:#1c2733; min-height:100vh; }
+  header { background:var(--navy); color:#fff; padding:18px 16px; text-align:center; }
+  header h1 { font-size:17px; letter-spacing:.3px; }
+  header p { font-size:12px; opacity:.85; margin-top:4px; }
+  .wrap { max-width:640px; margin:0 auto; padding:16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  label { font-size:12px; font-weight:600; color:#51606f; display:block; margin-bottom:6px; }
+  .row { display:flex; gap:8px; }
+  input { flex:1; padding:11px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; }
+  button { background:var(--navy); color:#fff; border:0; border-radius:8px; padding:11px 18px; font-size:14px; font-weight:600; cursor:pointer; }
+  .badge { display:inline-block; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:600; }
+  .b-prog { background:#e8f1fb; color:var(--navy); } .b-done { background:#e6f6ec; color:#1d7a3d; } .b-wait { background:#fff4e5; color:#a05a00; }
+  .muted { color:#68788a; font-size:13px; }
+  .kv { display:grid; grid-template-columns:110px 1fr; gap:6px 10px; font-size:14px; margin:10px 0; }
+  .kv dt { color:#68788a; } .kv dd { font-weight:600; }
+  iframe { width:100%; height:320px; border:1px solid var(--line); border-radius:10px; }
+  .err { color:#b3261e; font-size:13px; margin-top:8px; }
+  .pulse { color:var(--orange); font-size:12px; margin-top:8px; }
+  a { color:var(--navy); }
+</style>
+</head>
+<body>
+<header>
+  <h1>PT ABADI TRANSPORT NUSINDO</h1>
+  <p>Lacak Pengiriman Pelanggan — posisi armada diperbarui langsung oleh driver</p>
+</header>
+<div class="wrap">
+  <div class="card">
+    <label>Nomor Surat Jalan</label>
+    <div class="row">
+      <input id="no" placeholder="mis. SJ-20261127-001" autocomplete="off">
+      <button id="go">Lacak</button>
+    </div>
+    <div id="err" class="err"></div>
+  </div>
+  <div id="out"></div>
+  <p class="muted" style="text-align:center">Halaman ini menyegarkan posisi otomatis tiap 15 detik. <a href="./">← Kembali ke aplikasi</a></p>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const STATUS = { jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'] };
+let timer = null, current = '';
+
+async function track(no) {
+  $('#err').textContent = '';
+  try {
+    const r = await fetch('/api/public/track?no=' + encodeURIComponent(no));
+    const d = await r.json();
+    if (!d.ok) { $('#out').innerHTML = ''; $('#err').textContent = d.error || 'Tidak ditemukan'; stop(); return; }
+    current = no;
+    const st = STATUS[d.status] || [d.status, 'b-wait'];
+    const pos = d.positions || [];
+    const last = pos[pos.length - 1];
+    let map = '<p class="muted">Belum ada titik posisi dari driver.</p>';
+    if (last) {
+      const dLat = 0.02, dLng = 0.03;
+      const bbox = [last.lng - dLng, last.lat - dLat, last.lng + dLng, last.lat + dLat].join('%2C');
+      map = `<iframe loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${last.lat}%2C${last.lng}"></iframe>
+        <p class="muted" style="margin-top:6px"><a href="https://www.openstreetmap.org/?mlat=${last.lat}&mlon=${last.lng}#map=14/${last.lat}/${last.lng}" target="_blank" rel="noopener">Buka peta lebih besar ↗</a></p>`;
+    }
+    $('#out').innerHTML = `<div class="card">
+      <span class="badge ${st[1]}">${st[0]}</span> <strong>${esc(d.no)}</strong>
+      <dl class="kv">
+        <dt>Pelanggan</dt><dd>${esc(d.custName || '-')}</dd>
+        <dt>Rute</dt><dd>${esc(d.origin)} → ${esc(d.dest)}</dd>
+        <dt>Armada</dt><dd>${esc(d.plate || '-')}</dd>
+        <dt>Driver</dt><dd>${esc(d.driverName || '-')}</dd>
+        ${last ? `<dt>Posisi terakhir</dt><dd>${esc(last.note || '(tanpa catatan)')}<br><span class="muted">${new Date(last.ts).toLocaleString('id-ID')} · ${pos.length} titik terkirim</span></dd>` : ''}
+      </dl>
+      ${map}
+      <p class="pulse">● Live — menyegarkan otomatis tiap 15 detik</p>
+    </div>`;
+    start();
+  } catch { $('#err').textContent = 'Gagal terhubung ke server. Periksa internet Anda.'; }
+}
+function start() { stop(); timer = setInterval(() => current && track(current), 15000); }
+function stop() { if (timer) clearInterval(timer); timer = null; }
+$('#go').onclick = () => { const v = $('#no').value.trim(); if (v) track(v); };
+$('#no').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
+const q = new URLSearchParams(location.search).get('no');
+if (q) { $('#no').value = q; track(q); }
+</script>
+</body>
+</html>
