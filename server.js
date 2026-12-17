@@ -13,7 +13,8 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT || 8081);
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const PUB = path.join(__dirname, 'public');
+/* Folder public/ bila ada; jika upload GitHub meratakan struktur (semua file di root), pakai root. */
+const PUB = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname;
 const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 const SB_MODE = !!(SB_URL && SB_KEY);
@@ -287,8 +288,18 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/') rel = '/index.html';
-  const fp = path.normalize(path.join(PUB, rel));
+  const base = path.basename(rel);
+  /* Jangan pernah sajikan kode server / data internal */
+  if (rel.startsWith('/data/') || base === 'server.js' || base === 'package.json' || base === '.gitignore') {
+    res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found');
+  }
+  let fp = path.normalize(path.join(PUB, rel));
   if (!fp.startsWith(PUB)) { res.writeHead(403); return res.end(); }
+  /* Fallback struktur rata: /js/app.js -> app.js di root */
+  if (!fs.existsSync(fp)) {
+    const flat = path.join(PUB, base);
+    if (flat !== fp && flat.startsWith(PUB) && fs.existsSync(flat)) fp = flat;
+  }
   fs.readFile(fp, (err, buf) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     const ext = path.extname(fp).toLowerCase();
