@@ -142,15 +142,22 @@
     const now = new Date(), y = now.getFullYear(), m = now.getMonth();
     const inv = S.invoices, exp = S.expenses;
     const sum = (arr, f) => arr.reduce((a, b) => a + (f(b) ? b.amount : 0), 0);
-    const omzetBln = sum(inv, i => new Date(i.date).getFullYear() === y && new Date(i.date).getMonth() === m);
-    const omzetThn = sum(inv, i => new Date(i.date).getFullYear() === y);
+    /* Omzet REAL dari pengiriman (Surat Jalan, kecuali yang dibatalkan) — bukan dari invoice */
+    const sjOk = S.sj.filter(s => s.status !== 'batal');
+    const sjVal = (arr) => arr.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
+    const sjBln = sjOk.filter(s => new Date(s.date).getFullYear() === y && new Date(s.date).getMonth() === m);
+    const sjThn = sjOk.filter(s => new Date(s.date).getFullYear() === y);
+    const omzetBln = sjVal(sjBln), omzetThn = sjVal(sjThn);
+    /* Pengiriman yang belum masuk invoice mana pun (belum tertagih) */
+    const uninv = sjOk.filter(s => !sjInvoices(s.id).length);
+    const uninvVal = sjVal(uninv);
     const piutang = inv.filter(i => i.status !== 'lunas').reduce((a, b) => a + b.amount, 0);
     const biayaBln = sum(exp, e => new Date(e.date).getFullYear() === y && new Date(e.date).getMonth() === m);
     const activeSj = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').length;
     const myJobs = S.dispatches.filter(d => isDriver() ? (d.driverId === USER.id && d.status !== 'selesai') : d.status === 'pending').length;
     return `<div class="grid g4">
-      <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</div></div>
-      <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y}</div></div>
+      <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${sjBln.length} pengiriman</div></div>
+      <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y} · ${sjThn.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Piutang Belum Lunas</div><div class="val" style="color:var(--orange)">${rp(piutang)}</div><div class="sub">${inv.filter(i => i.status !== 'lunas').length} faktur</div></div>
       <div class="kpi"><div class="lbl">Biaya Bulan Ini</div><div class="val" style="color:var(--bad)">${rp(biayaBln)}</div><div class="sub">Laba: ${rp(omzetBln - biayaBln)}</div></div>
     </div>
@@ -160,11 +167,21 @@
       <div class="kpi"><div class="lbl">Pelanggan</div><div class="val">${S.customers.length}</div></div>
       <div class="kpi"><div class="lbl">${isDriver() ? 'Tugas Aktif' : 'Penugasan Menunggu'}</div><div class="val">${myJobs}</div></div>
     </div>
+    ${isDriver() ? '' : `<div class="card" style="margin-top:14px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-left:4px solid var(--orange)">
+      <div>
+        <div style="font-size:13px;color:var(--muted)">Pengiriman Belum Ditagih (belum masuk invoice)</div>
+        <div style="font-size:24px;font-weight:800;color:var(--orange)">${rp(uninvVal)}</div>
+        <div style="font-size:12px;color:var(--muted)">${uninv.length} surat jalan · ongkos SJ yang belum dibuatkan invoice</div>
+      </div>
+      <div style="flex:1"></div>
+      <button class="btn btn-navy" id="dashGoInv">Buat Invoice →</button>
+    </div>`}
     <div class="card" style="margin-top:14px">
       <div class="section-title">Pengiriman Terbaru</div>
       ${sjTable(S.sj.slice(-6).reverse())}
     </div>`;
   };
+  VIEWS.dashboard_bind = () => { const b = $('#dashGoInv'); if (b) b.onclick = () => go('invoices'); };
 
   /* ===================== PESANAN ===================== */
   VIEWS.orders = () => `
@@ -690,7 +707,14 @@
     const blm = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + (b.total || b.amount), 0);
     const lst = S.invoices.filter(i => i.status === 'lunas').reduce((a, b) => a + (b.total || b.amount), 0);
     const pphTotal = S.invoices.reduce((a, b) => a + (b.pph23Amt || 0), 0);
-    return `<div class="toolbar"><div class="pill">Belum Lunas: ${rp(blm)}</div><div class="pill">Sudah Lunas: ${rp(lst)}</div><div class="pill">PPh 23 Dipungut: ${rp(pphTotal)}</div><div class="spacer"></div><button class="btn btn-navy" id="addInv">+ Buat Invoice</button></div>
+    const uninv = S.sj.filter(s => s.status !== 'batal' && !sjInvoices(s.id).length);
+    const uninvVal = uninv.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
+    return `<div class="toolbar"><div class="pill">Belum Lunas: ${rp(blm)}</div><div class="pill">Sudah Lunas: ${rp(lst)}</div><div class="pill">PPh 23 Dipungut: ${rp(pphTotal)}</div><div class="pill" style="border-color:var(--orange);color:var(--orange)">Belum Ditagih: ${rp(uninvVal)} (${uninv.length} SJ)</div><div class="spacer"></div><button class="btn btn-navy" id="addInv">+ Buat Invoice</button></div>
+    ${uninv.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--orange)">
+      <div class="section-title">Pengiriman Belum Ditagih — ${uninv.length} Surat Jalan · ${rp(uninvVal)}</div>
+      <div class="tbl-wrap"><table><thead><tr><th>No. SJ</th><th>Tgl</th><th>Ref/SI</th><th>Tujuan</th><th>Ongkos</th><th></th></tr></thead>
+      <tbody>${uninv.slice().reverse().map(s => `<tr><td><strong>${esc(s.no)}</strong></td><td>${fmtDate(s.date)}</td><td>${esc(sjRef(s) || '-')}</td><td>${esc(s.dest)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><button class="btn btn-sm btn-navy" data-uninv="${s.id}">→ Invoice</button></td></tr>`).join('')}</tbody></table></div>
+    </div>` : ''}
     <div class="tbl-wrap"><table><thead><tr><th>No. Invoice</th><th>Tgl</th><th>Pelanggan</th><th>Jatuh Tempo</th><th>Jasa (DPP)</th><th>PPh 23</th><th>Total</th><th>Status</th><th></th></tr></thead>
     <tbody>${S.invoices.slice().reverse().map(i => `<tr><td><strong>${esc(i.no)}</strong><br><span class="muted">${esc(i.ref)}</span></td><td>${fmtDate(i.date)}</td><td>${esc(custName(i.customerId))}</td>
     <td>${fmtDate(i.due)}</td><td class="money">${rp(i.amount)}</td><td class="money">${i.pph23Amt ? rp(i.pph23Amt) : '-'}</td><td class="money"><strong>${rp(i.total || i.amount)}</strong></td><td>${invBadge(i.status)}${i.status === 'lunas' && i.payRef ? `<br><span class="muted">Ref: ${esc(i.payRef)}</span>` : ''}</td>
@@ -698,6 +722,7 @@
   };
   VIEWS.invoices_bind = () => {
     $('#addInv').onclick = () => invoiceForm();
+    $$('#view [data-uninv]').forEach(b => b.onclick = () => { const s = find('sj', b.dataset.uninv); invoiceForm({ customerId: s.customerId, sjIds: [s.id], date: s.date }); });
     $$('#view [data-edit]').forEach(b => b.onclick = () => invoiceForm(find('invoices', b.dataset.edit)));
     $$('#view [data-print]').forEach(b => b.onclick = () => printInvoice(b.dataset.print));
     $$('#view [data-invpdf]').forEach(b => b.onclick = () => downloadInvoice(b.dataset.invpdf));
