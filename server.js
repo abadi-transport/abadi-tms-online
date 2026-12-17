@@ -32,6 +32,9 @@ const seed = () => ({
   users: [
     { id: 'u_admin', name: 'Admin 1', role: 'admin', username: 'admin1', pin: '1111', phone: '' },
     { id: 'u_admin2', name: 'Admin 2', role: 'staff', username: 'admin2', pin: '2222', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
+    { id: 'u_admin3', name: 'Admin 3', role: 'staff', username: 'admin3', pin: '4444', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
+    { id: 'u_admin4', name: 'Admin 4', role: 'staff', username: 'admin4', pin: '5555', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
+    { id: 'u_admin5', name: 'Admin 5', role: 'staff', username: 'admin5', pin: '6666', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
     { id: 'u_drv1', name: 'Driver 1', role: 'driver', username: 'driver1', pin: '3333', phone: '' }
   ],
   customers: [], vehicles: [], destinations: [], orders: [], dispatches: [], sj: [], routes: [], positions: {},
@@ -42,7 +45,7 @@ const seed = () => ({
     { id: 'ca_bank', name: 'Bank', type: 'bank', opening: 0, budget: 0, period: 'bulanan' }
   ],
   cashTx: [], audits: [], finance: { modal: 0, kasAwal: 0 }, stock: [],
-  tax: { pph23Rate: 2, ppnRate: 11, defaultPungut: true, pkp: false },
+  tax: { pph23Rate: 2, ppnRate: 1.1, defaultPungut: true, pkp: false },
   counters: { order: 1, dispatch: 1, sj: 1, invoice: 1, expense: 1, stock: 1, payment: 1, asset: 1, debt: 1, cash: 1, audit: 1 },
   session: null
 });
@@ -321,6 +324,21 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+/* ---------- migrasi: 5 admin (1 penuh + 4 terbatas), Laba Rugi khusus Admin 1, PPN 11% -> 1,1% ---------- */
+function migrate() {
+  if (state.migrated_v5) return;
+  const defs = [
+    { id: 'u_admin3', name: 'Admin 3', username: 'admin3', pin: '4444' },
+    { id: 'u_admin4', name: 'Admin 4', username: 'admin4', pin: '5555' },
+    { id: 'u_admin5', name: 'Admin 5', username: 'admin5', pin: '6666' }
+  ];
+  defs.forEach(d => { if (!state.users.some(u => u.id === d.id)) state.users.push(Object.assign({}, d, { role: 'staff', phone: '', perms: ['dashboard', 'orders', 'invoices'] })); });
+  state.users.forEach(u => { if (u.role === 'staff' && Array.isArray(u.perms)) u.perms = u.perms.filter(p => p !== 'reports'); });
+  if (state.tax && state.tax.ppnRate === 11) state.tax.ppnRate = 1.1;
+  state.migrated_v5 = true;
+  persist();
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -334,6 +352,7 @@ const server = http.createServer(async (req, res) => {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
+      migrate();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -344,6 +363,7 @@ const server = http.createServer(async (req, res) => {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
+    migrate();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));

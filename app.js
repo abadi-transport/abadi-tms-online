@@ -85,7 +85,8 @@
     if (u.role === 'driver') return NAV_DRIVER;
     if (u.role === 'admin') return NAV_ADMIN;
     const p = Array.isArray(u.perms) ? u.perms : [];
-    return NAV_ADMIN.filter(([id]) => p.includes(id));
+    /* Laporan Keuangan (Laba Rugi/Neraca) KHUSUS Admin 1 — tidak bisa diizinkan ke admin terbatas */
+    return NAV_ADMIN.filter(([id]) => p.includes(id) && id !== 'reports');
   }
   function canView(v) { return navFor(USER).some(n => n[0] === v); }
   function buildNav() {
@@ -159,7 +160,7 @@
       <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${sjBln.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y} · ${sjThn.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Piutang Belum Lunas</div><div class="val" style="color:var(--orange)">${rp(piutang)}</div><div class="sub">${inv.filter(i => i.status !== 'lunas').length} faktur</div></div>
-      <div class="kpi"><div class="lbl">Biaya Bulan Ini</div><div class="val" style="color:var(--bad)">${rp(biayaBln)}</div><div class="sub">Laba: ${rp(omzetBln - biayaBln)}</div></div>
+      <div class="kpi"><div class="lbl">Biaya Bulan Ini</div><div class="val" style="color:var(--bad)">${rp(biayaBln)}</div><div class="sub">${isAdmin() ? 'Laba: ' + rp(omzetBln - biayaBln) : 'Biaya operasional bulan ini'}</div></div>
     </div>
     <div class="grid g4" style="margin-top:14px">
       <div class="kpi"><div class="lbl">Total Pesanan</div><div class="val">${S.orders.length}</div></div>
@@ -542,7 +543,7 @@
       columnStyles: { 2: right },
       body: [
         ...(() => { const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean); return sjs.length ? sjs.map(s => [`Jasa kirim ${s.origin}→${s.dest}${s.cargo ? ' — ' + s.cargo : ''}`, s.no, rp(s.ongkos)]) : [[i.desc || 'Jasa pengiriman', i.ref || '', rp(i.amount)]]; })(),
-        [{ content: `PPN ${((S.tax && S.tax.ppnRate) || 11)}%`, colSpan: 2 }, rp(i.ppnAmt || 0)],
+        [{ content: `PPN ${((S.tax && S.tax.ppnRate) || 1.1)}%`, colSpan: 2 }, rp(i.ppnAmt || 0)],
         [{ content: 'TOTAL TAGIHAN', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: rp(i.total || i.amount), styles: { fontStyle: 'bold' } }],
         [{ content: `PPh 23 ${((S.tax && S.tax.pph23Rate) || 2)}% (dipotong pemotong)`, colSpan: 2 }, '(' + rp(i.pph23Amt || 0) + ')'],
         [{ content: 'Dibayar Bersih', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: rp((i.total || i.amount) - (i.pph23Amt || 0)), styles: { fontStyle: 'bold' } }]
@@ -729,7 +730,7 @@
     $$('#view [data-pay]').forEach(b => b.onclick = () => paymentForm(find('invoices', b.dataset.pay)));
     $$('#view [data-del]').forEach(b => b.onclick = () => { if (confirm('Hapus invoice?')) { S.invoices = S.invoices.filter(i => i.id !== b.dataset.del); save(); go('invoices'); } });
   };
-  const TAX = () => ({ pph: (S.tax && S.tax.pph23Rate) || 2, ppn: (S.tax && S.tax.ppnRate) || 11 });
+  const TAX = () => ({ pph: (S.tax && S.tax.pph23Rate) || 2, ppn: (S.tax && S.tax.ppnRate) || 1.1 });
   function invoiceForm(i = {}) {
     const t = TAX();
     const defPungut = i.pph23 !== undefined ? i.pph23 : !(S.tax && S.tax.defaultPungut === false);
@@ -809,7 +810,7 @@
       <div><strong>Ditagih Kepada:</strong><br>${esc(cust.name || '-')}${cust.npwp ? '<br>NPWP: ' + esc(cust.npwp) : ''}<br>${esc(cust.address || '')}</div></div>
       <table class="sj-table"><tr><th style="width:55%">Uraian</th><th>Ref</th><th class="right">Jumlah</th></tr>
       ${(() => { const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean); return sjs.length ? sjs.map(s => `<tr><td>Jasa kirim ${esc(s.origin)}→${esc(s.dest)}${s.cargo ? ' — ' + esc(s.cargo) : ''}</td><td>${esc(s.no)}</td><td class="right">${rp(s.ongkos)}</td></tr>`).join('') : `<tr><td>${esc(i.desc || 'Jasa pengiriman')}</td><td>${esc(i.ref)}</td><td class="right">${rp(i.amount)}</td></tr>`; })()}
-      <tr><td colspan="2">PPN ${((S.tax && S.tax.ppnRate) || 11)}%</td><td class="right">${rp(i.ppnAmt || 0)}</td></tr>
+      <tr><td colspan="2">PPN ${((S.tax && S.tax.ppnRate) || 1.1)}%</td><td class="right">${rp(i.ppnAmt || 0)}</td></tr>
       <tr><td colspan="2"><strong>TOTAL TAGIHAN</strong></td><td class="right"><strong>${rp(i.total || i.amount)}</strong></td></tr>
       <tr><td colspan="2">PPh 23 ${((S.tax && S.tax.pph23Rate) || 2)}% (dipotong pemotong)</td><td class="right">(${rp(i.pph23Amt || 0)})</td></tr>
       <tr><td colspan="2"><strong>Dibayar Bersih</strong></td><td class="right"><strong>${rp((i.total || i.amount) - (i.pph23Amt || 0))}</strong></td></tr></table>
@@ -1141,9 +1142,21 @@
   }); }
 
   /* ===================== LAPORAN KEUANGAN ===================== */
+  /* Periode laporan yang dipilih: bulanan (pilih bulan) atau tahunan (pilih tahun) */
+  let REP = { mode: 'bulan', ym: today().slice(0, 7), year: new Date().getFullYear() };
   function reportStats() {
-    const now = new Date(), y = now.getFullYear();
-    const mStart = new Date(y, now.getMonth(), 1), mEnd = new Date(y, now.getMonth() + 1, 1);
+    const now = new Date();
+    let y, mStart, mEnd, mLabel;
+    if (REP.mode === 'tahun') {
+      y = Number(REP.year) || now.getFullYear();
+      mStart = new Date(y, 0, 1); mEnd = new Date(y + 1, 0, 1);
+      mLabel = 'Tahun ' + y;
+    } else {
+      const [yy, mm] = (REP.ym || today().slice(0, 7)).split('-').map(Number);
+      y = yy || now.getFullYear();
+      mStart = new Date(y, (mm || 1) - 1, 1); mEnd = new Date(y, mm || 1, 1);
+      mLabel = mStart.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+    }
     const inRange = (d, a, b) => { const t = new Date(d); return t >= a && t < b; };
     const rev = (a, b) => S.invoices.filter(i => inRange(i.date, a, b)).reduce((x, i) => x + i.amount, 0);
     const exps = (a, b) => S.expenses.filter(e => inRange(e.date, a, b)).reduce((x, e) => x + e.amount, 0);
@@ -1159,7 +1172,7 @@
     const aging = { a: 0, b: 0, c: 0 }; const t = Date.now();
     open.forEach(i => { const d = (t - new Date(i.date)) / 864e5; const v = i.total || i.amount; if (d <= 30) aging.a += v; else if (d <= 60) aging.b += v; else aging.c += v; });
     aging.total = aging.a + aging.b + aging.c;
-    return { y, mLabel: now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }), rB, eB, rY, eY, pphB, pphY, byCat, aging, eBPendek, eBPanjang };
+    return { y, mLabel, mode: REP.mode, rB, eB, rY, eY, pphB, pphY, byCat, aging, eBPendek, eBPanjang };
   }
   function neraca() {
     const piutang = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + (b.total || b.amount), 0);
@@ -1185,27 +1198,32 @@
     return { kas, piutang, persediaan, pphMuka, cost, dep, asetTetap, asetLancar, totalAset, hutBank, hutNonBank, hutPanjang, ppnHutang, liab, modal, laba, ekuitas, selisih: totalAset - liab - ekuitas };
   }
   VIEWS.reports = () => {
-    const { y, rB, eB, rY, eY, pphB, pphY, byCat, aging, eBPendek, eBPanjang } = reportStats();
+    const { y, mLabel, mode, rB, eB, rY, eY, pphB, pphY, byCat, aging, eBPendek, eBPanjang } = reportStats();
     const n = neraca();
-    return `<div class="toolbar"><div class="spacer"></div><button class="btn btn-navy" id="repPdf">🖨 Cetak / PDF</button><button class="btn btn-navy" id="repXls">⬇ Download Excel</button></div>
+    return `<div class="toolbar" style="flex-wrap:wrap">
+      <div class="field" style="margin:0"><label style="font-size:11px">Jenis Laporan</label><select id="repMode" style="width:auto"><option value="bulan" ${mode !== 'tahun' ? 'selected' : ''}>Bulanan</option><option value="tahun" ${mode === 'tahun' ? 'selected' : ''}>Tahunan</option></select></div>
+      ${mode === 'tahun'
+        ? `<div class="field" style="margin:0"><label style="font-size:11px">Tahun</label><input id="repYear" type="number" min="2000" max="2100" value="${y}" style="width:110px"></div>`
+        : `<div class="field" style="margin:0"><label style="font-size:11px">Bulan</label><input id="repYm" type="month" value="${REP.ym}" style="width:auto"></div>`}
+      <div class="spacer"></div><button class="btn btn-navy" id="repPdf">🖨 Cetak / PDF</button><button class="btn btn-navy" id="repXls">⬇ Download Excel</button></div>
     <div class="grid g2">
-      <div class="card"><div class="section-title">Laporan Laba Rugi — Bulan Berjalan</div>
+      <div class="card"><div class="section-title">Laporan Laba Rugi — ${mLabel}</div>
         <table><tr><td>Pendapatan Jasa Kirim (DPP)</td><td class="money right">${rp(rB)}</td></tr>
         <tr><td>Beban Operasional</td><td class="money right">(${rp(eB)})</td></tr>
         <tr><td class="muted">— Beban Jangka Pendek</td><td class="money right muted">(${rp(eBPendek)})</td></tr>
         <tr><td class="muted">— Beban Jangka Panjang</td><td class="money right muted">(${rp(eBPanjang)})</td></tr>
         <tr><td><strong>Laba / (Rugi)</strong></td><td class="money right"><strong>${rp(rB - eB)}</strong></td></tr>
-        <tr><td class="muted">PPh 23 dipungut bulan ini</td><td class="money right muted">${rp(pphB)}</td></tr></table></div>
-      <div class="card"><div class="section-title">Tahun Berjalan ${y}</div>
+        <tr><td class="muted">PPh 23 dipungut periode ini</td><td class="money right muted">${rp(pphB)}</td></tr></table></div>
+      ${mode === 'tahun' ? '' : `<div class="card"><div class="section-title">Tahun ${y} (setahun penuh)</div>
         <table><tr><td>Total Omzet (DPP)</td><td class="money right">${rp(rY)}</td></tr>
         <tr><td>Total Beban</td><td class="money right">(${rp(eY)})</td></tr>
         <tr><td><strong>Laba Kotor</strong></td><td class="money right"><strong>${rp(rY - eY)}</strong></td></tr>
-        <tr><td class="muted">PPh 23 dipungut tahun ini</td><td class="money right muted">${rp(pphY)}</td></tr></table></div>
+        <tr><td class="muted">PPh 23 dipungut tahun ini</td><td class="money right muted">${rp(pphY)}</td></tr></table></div>`}
     </div>
     <div class="card" style="margin-top:14px"><div class="section-title">Umur Piutang (Belum Lunas)</div>
       <table><tr><td>1–30 hari</td><td class="money right">${rp(aging.a)}</td></tr><tr><td>31–60 hari</td><td class="money right">${rp(aging.b)}</td></tr><tr><td>&gt;60 hari</td><td class="money right">${rp(aging.c)}</td></tr><tr><td><strong>Total Piutang</strong></td><td class="money right"><strong>${rp(aging.total)}</strong></td></tr></table>
     </div>
-    <div class="card" style="margin-top:14px"><div class="section-title">Rincian Beban Bulan Ini</div>
+    <div class="card" style="margin-top:14px"><div class="section-title">Rincian Beban — ${mLabel}</div>
       <table>${Object.entries(byCat).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="money right">${rp(v)}</td></tr>`).join('') || '<tr><td class="muted">Tidak ada</td></tr>'}</table></div>
     <div class="card" style="margin-top:14px"><div class="section-title">Neraca (Posisi Keuangan)</div>
       <div class="grid g2">
@@ -1238,21 +1256,24 @@
   VIEWS.reports_bind = () => {
     $('#repPdf').onclick = printReport;
     $('#repXls').onclick = exportExcel;
+    $('#repMode').onchange = () => { REP.mode = $('#repMode').value; go('reports'); };
+    const ym = $('#repYm'); if (ym) ym.onchange = () => { REP.ym = ym.value || today().slice(0, 7); go('reports'); };
+    const yr = $('#repYear'); if (yr) yr.onchange = () => { REP.year = Number(yr.value) || new Date().getFullYear(); go('reports'); };
   };
   async function printReport() {
     const st = reportStats(); const c = S.company;
     const row = (l, v, b) => `<tr><td>${b ? '<strong>' + l + '</strong>' : l}</td><td class="right">${b ? '<strong>' + rp(v) + '</strong>' : rp(v)}</td></tr>`;
     $('#printArea').innerHTML = `<div class="sj-doc">
       <div class="sj-head"><img class="print-logo" src="icons/logo-atn.jpg" alt=""><div><div class="co">${esc(c.name)}</div><div class="addr">${esc(c.address)}<br>Telp/HP: ${esc(c.phone)} · ${esc(c.website)} · NPWP: ${esc(c.npwp)}</div></div></div>
-      <div class="sj-title">LAPORAN KEUANGAN</div>
-      <div class="sj-meta"><div>Periode: <strong>${st.mLabel}</strong> &amp; Tahun ${st.y}</div><div>Dicetak: ${fmtDate(today())}</div></div>
-      <table class="sj-table"><tr><th colspan="2">Laba Rugi — Bulan Berjalan (${st.mLabel})</th></tr>
-      ${row('Pendapatan Jasa Kirim (DPP)', st.rB)}${row('Beban Operasional', -st.eB)}${row('— Beban Jangka Pendek', -st.eBPendek)}${row('— Beban Jangka Panjang', -st.eBPanjang)}${row('Laba / (Rugi)', st.rB - st.eB, true)}${row('PPh 23 dipungut bulan ini', st.pphB)}</table>
-      <table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Tahun Berjalan ${st.y}</th></tr>
-      ${row('Total Omzet (DPP)', st.rY)}${row('Total Beban', -st.eY)}${row('Laba Kotor', st.rY - st.eY, true)}${row('PPh 23 dipungut tahun ini', st.pphY)}</table>
+      <div class="sj-title">LAPORAN KEUANGAN ${st.mode === 'tahun' ? 'TAHUNAN' : 'BULANAN'}</div>
+      <div class="sj-meta"><div>Periode: <strong>${st.mLabel}</strong>${st.mode === 'tahun' ? '' : ' &amp; Tahun ' + st.y}</div><div>Dicetak: ${fmtDate(today())}</div></div>
+      <table class="sj-table"><tr><th colspan="2">Laba Rugi — ${st.mLabel}</th></tr>
+      ${row('Pendapatan Jasa Kirim (DPP)', st.rB)}${row('Beban Operasional', -st.eB)}${row('— Beban Jangka Pendek', -st.eBPendek)}${row('— Beban Jangka Panjang', -st.eBPanjang)}${row('Laba / (Rugi)', st.rB - st.eB, true)}${row('PPh 23 dipungut periode ini', st.pphB)}</table>
+      ${st.mode === 'tahun' ? '' : `<table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Tahun ${st.y} (setahun penuh)</th></tr>
+      ${row('Total Omzet (DPP)', st.rY)}${row('Total Beban', -st.eY)}${row('Laba Kotor', st.rY - st.eY, true)}${row('PPh 23 dipungut tahun ini', st.pphY)}</table>`}
       <table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Umur Piutang (Belum Lunas)</th></tr>
       ${row('1–30 hari', st.aging.a)}${row('31–60 hari', st.aging.b)}${row('>60 hari', st.aging.c)}${row('Total Piutang', st.aging.total, true)}</table>
-      <table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Rincian Beban Bulan Ini</th></tr>
+      <table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Rincian Beban — ${st.mLabel}</th></tr>
       ${Object.entries(st.byCat).map(([k, v]) => row(esc(k), v)).join('') || '<tr><td colspan="2">Tidak ada</td></tr>'}</table>
       ${(() => { const n = neraca(); return `<table class="sj-table" style="margin-top:10px"><tr><th colspan="2">NERACA — ASET</th></tr>
       ${row('Kas & Bank', n.kas)}${row('Piutang Usaha', n.piutang)}${row('Persediaan', n.persediaan)}${row('Uang Muka PPh 23', n.pphMuka)}${row('Inventaris & Aset (perolehan)', n.cost)}${row('Akum. Penyusutan', -n.dep)}${row('TOTAL ASET', n.totalAset, true)}</table>
@@ -1268,14 +1289,16 @@
     const wb = XLSX.utils.book_new();
     const add = (name, aoa) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = aoa[0].map((_, ci) => ({ wch: Math.min(40, Math.max(12, ...aoa.map(r => String(r[ci] ?? '').length + 2))) })); XLSX.utils.book_append_sheet(wb, ws, name); };
     add('Ringkasan', [
-      [S.company.name], ['Laporan Keuangan', st.mLabel + ' & Tahun ' + st.y], ['Dicetak', today()], [],
-      ['LABA RUGI — BULAN BERJALAN', st.mLabel],
+      [S.company.name], ['Laporan Keuangan ' + (st.mode === 'tahun' ? 'Tahunan' : 'Bulanan'), st.mLabel + (st.mode === 'tahun' ? '' : ' & Tahun ' + st.y)], ['Dicetak', today()], [],
+      ['LABA RUGI — ' + st.mLabel.toUpperCase()],
       ['Pendapatan Jasa Kirim (DPP)', st.rB], ['Beban Operasional', st.eB], ['— Beban Jangka Pendek', st.eBPendek], ['— Beban Jangka Panjang', st.eBPanjang], ['Laba / (Rugi)', st.rB - st.eB], ['PPh 23 dipungut', st.pphB], [],
-      ['TAHUN BERJALAN', st.y],
-      ['Total Omzet (DPP)', st.rY], ['Total Beban', st.eY], ['Laba Kotor', st.rY - st.eY], ['PPh 23 dipungut', st.pphY], [],
+      ...(st.mode === 'tahun' ? [] : [
+        ['TAHUN ' + st.y + ' (SETAHUN PENUH)'],
+        ['Total Omzet (DPP)', st.rY], ['Total Beban', st.eY], ['Laba Kotor', st.rY - st.eY], ['PPh 23 dipungut', st.pphY], []
+      ]),
       ['UMUR PIUTANG (BELUM LUNAS)'],
       ['1–30 hari', st.aging.a], ['31–60 hari', st.aging.b], ['>60 hari', st.aging.c], ['Total Piutang', st.aging.total], [],
-      ['RINCIAN BEBAN BULAN INI'],
+      ['RINCIAN BEBAN — ' + st.mLabel.toUpperCase()],
       ...Object.entries(st.byCat)
     ]);
     add('Invoice', [
@@ -1325,7 +1348,7 @@
       ['No. Invoice', 'Tanggal', 'Pelanggan', 'Umur (hari)', 'Total Tagihan', 'Status'],
       ...S.invoices.filter(i => i.status !== 'lunas').map(i => [i.no, i.date, custName(i.customerId), Math.floor((Date.now() - new Date(i.date)) / 864e5), i.total || i.amount, i.status])
     ]);
-    XLSX.writeFile(wb, 'laporan-keuangan-' + today() + '.xlsx');
+    XLSX.writeFile(wb, 'laporan-keuangan-' + (st.mode === 'tahun' ? 'tahun-' + st.y : 'bulan-' + REP.ym) + '.xlsx');
     toast('File Excel diunduh');
   }
 
@@ -1360,7 +1383,7 @@
         <p class="muted" style="margin-top:8px">Tujuan ini muncul sebagai pilihan otomatis di kolom Tujuan pada Pesanan &amp; Surat Jalan (tetap bisa mengetik tujuan lain).</p></div>
       <div class="card"><div class="section-title">Pajak (PPh 23)</div>
         <div class="grid g2"><div class="field"><label>Tarif PPh 23 (%)</label><input id="t_pph" type="number" value="${(S.tax && S.tax.pph23Rate) || 2}"></div>
-        <div class="field"><label>Tarif PPN (%)</label><input id="t_ppn" type="number" value="${(S.tax && S.tax.ppnRate) || 11}"></div></div>
+        <div class="field"><label>Tarif PPN/PKP (%)</label><input id="t_ppn" type="number" step="0.1" value="${(S.tax && S.tax.ppnRate) || 1.1}"></div></div>
         <label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="t_def" style="width:auto" ${!(S.tax && S.tax.defaultPungut === false) ? 'checked' : ''}> Default pungut PPh 23 pada faktur baru</label>
         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="t_pkp" style="width:auto" ${S.tax && S.tax.pkp ? 'checked' : ''}> Perusahaan PKP (default kenakan PPN)</label>
         <button class="btn btn-navy btn-sm" id="saveTax" style="margin-top:12px">Simpan Pajak</button>
@@ -1379,7 +1402,7 @@
       <p class="muted" style="margin-top:10px">Cara sinkron antar perangkat: di perangkat sumber <em>Export</em> → kirim file JSON → di perangkat tujuan <em>Import</em>. Import menimpa data perangkat tujuan. Aplikasi dapat di-install dari menu browser (Tambah ke Layar Utama / Install).</p></div>`;
   VIEWS.settings_bind = () => {
     $('#saveCo').onclick = () => { S.company = { name: $('#c_name').value, npwp: $('#c_npwp').value, address: $('#c_addr').value, phone: $('#c_phone').value, website: $('#c_web').value }; save(); toast('Perusahaan disimpan'); };
-    $('#saveTax').onclick = () => { S.tax = { pph23Rate: Number($('#t_pph').value) || 2, ppnRate: Number($('#t_ppn').value) || 11, defaultPungut: $('#t_def').checked, pkp: $('#t_pkp').checked }; save(); toast('Pengaturan pajak disimpan'); };
+    $('#saveTax').onclick = () => { S.tax = { pph23Rate: Number($('#t_pph').value) || 2, ppnRate: Number($('#t_ppn').value) || 1.1, defaultPungut: $('#t_def').checked, pkp: $('#t_pkp').checked }; save(); toast('Pengaturan pajak disimpan'); };
     $('#saveFin').onclick = () => { S.finance = { modal: Number($('#fin_modal').value) || 0, kasAwal: Number($('#fin_kas').value) || 0 }; save(); toast('Modal & kas awal disimpan'); };
     $('#uAdd').onclick = () => { const n = $('#u_name').value.trim(); if (!n) return toast('Nama wajib diisi', true); const role = $('#u_role').value; const u = { id: rid('u'), name: n, role, username: n.toLowerCase().replace(/\s/g, ''), pin: $('#u_pin').value || '0000', phone: $('#u_phone').value.trim() }; if (role === 'staff') u.perms = ['dashboard', 'orders', 'invoices']; S.users.push(u); save(); go('settings'); toast(role === 'staff' ? 'Admin Terbatas ditambahkan — atur izinnya' : 'Driver ditambahkan'); };
     $$('#view [data-udel]').forEach(b => b.onclick = () => { if (confirm('Hapus pengguna?')) { S.users = S.users.filter(u => u.id !== b.dataset.udel); save(); go('settings'); } });
@@ -1428,8 +1451,8 @@
   function permForm(u) {
     const cur = Array.isArray(u.perms) ? u.perms : [];
     modal('Atur Izin Akses — ' + u.name, `
-      <p class="muted" style="margin-bottom:10px">Centang modul yang boleh diakses ${esc(u.name)}. Perubahan berlaku saat pengguna login ulang.</p>
-      <div class="grid g2">${NAV_ADMIN.map(([id, l]) => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="pm" value="${id}" style="width:auto" ${cur.includes(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+      <p class="muted" style="margin-bottom:10px">Centang modul yang boleh diakses ${esc(u.name)}. Perubahan berlaku saat pengguna login ulang. <strong>Laporan Keuangan (Laba Rugi/Neraca) hanya untuk Admin 1</strong> — tidak dapat diizinkan.</p>
+      <div class="grid g2">${NAV_ADMIN.filter(([id]) => id !== 'reports').map(([id, l]) => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="pm" value="${id}" style="width:auto" ${cur.includes(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan Izin</button></div>`, () => {
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => { u.perms = $$('.pm:checked').map(c => c.value); save(); closeModal(); go('settings'); toast('Izin ' + u.name + ' disimpan'); };
