@@ -306,7 +306,9 @@ function serveStatic(req, res, url) {
   fs.readFile(fp, (err, buf) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     const ext = path.extname(fp).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    /* File inti aplikasi jangan di-cache browser agar update langsung terpakai; aset vendor boleh cache 1 jam */
+    const noCache = ext === '.html' || /(^|[\/\\])(app\.js|db\.js|styles\.css|sw\.js|manifest\.webmanifest)$/.test(fp);
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': noCache ? 'no-cache, no-store, must-revalidate' : 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
     res.end(buf);
   });
 }
