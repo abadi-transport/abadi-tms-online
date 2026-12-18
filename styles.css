@@ -50,6 +50,7 @@ nav{flex:1;overflow:auto;padding:8px}
 .btn{background:var(--card);border:1px solid var(--line);padding:8px 14px;border-radius:9px;font-size:13px;cursor:pointer;color:var(--text)}
 .btn:hover{background:#f0f3f8}
 .btn-navy{background:var(--navy);color:#fff;border:none}
+.btn-orange{background:var(--orange);color:#fff;border:none}
 .btn-sm{padding:5px 10px;font-size:12px}
 .btn-danger{color:var(--bad);border-color:#f0c9c9}
 .btn-ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3)}

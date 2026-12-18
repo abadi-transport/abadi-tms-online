@@ -63,6 +63,13 @@
     });
   }
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#btnPin')) openPinForm(); });
+  /* Instal aplikasi: tersedia untuk SEMUA pengguna (admin 1/2/3/4/5 & driver) lewat sidebar */
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('#btnInstall')) {
+      if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.then(() => { deferredPrompt = null; }); }
+      else toast('Buka menu browser (⋮ atau Share) → Install aplikasi / Tambahkan ke Layar Utama');
+    }
+  });
 
   /* ---------- nav & izin akses ---------- */
   const NAV_ADMIN = [
@@ -169,7 +176,13 @@
     const biayaBln = sum(exp, e => new Date(e.date).getFullYear() === y && new Date(e.date).getMonth() === m);
     const activeSj = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').length;
     const myJobs = S.dispatches.filter(d => isDriver() ? (d.driverId === USER.id && d.status !== 'selesai') : d.status === 'pending').length;
-    return `<div class="grid g4">
+    const newJobs = isDriver() ? S.dispatches.filter(d => d.driverId === USER.id && d.status === 'pending') : [];
+    return `${newJobs.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--orange);background:#fff7f1;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <div style="font-size:26px">🔔</div>
+      <div><strong style="color:var(--orange)">Penugasan baru untuk Anda!</strong><br><span class="muted">${newJobs.map(d => esc(d.no)).join(', ')} — segera konfirmasi agar surat jalan dibuat otomatis.</span></div>
+      <div style="flex:1"></div>
+      <button class="btn btn-orange" id="dashGoJobs">Konfirmasi Sekarang →</button>
+    </div>` : ''}<div class="grid g4">
       <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${sjBln.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y} · ${sjThn.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Piutang Belum Lunas</div><div class="val" style="color:var(--orange)">${rp(piutang)}</div><div class="sub">${inv.filter(i => i.status !== 'lunas').length} faktur</div></div>
@@ -195,7 +208,7 @@
       ${sjTable(S.sj.slice(-6).reverse())}
     </div>`;
   };
-  VIEWS.dashboard_bind = () => { const b = $('#dashGoInv'); if (b) b.onclick = () => go('invoices'); };
+  VIEWS.dashboard_bind = () => { const b = $('#dashGoInv'); if (b) b.onclick = () => go('invoices'); const j = $('#dashGoJobs'); if (j) j.onclick = () => go('myjobs'); };
 
   /* ===================== PESANAN ===================== */
   VIEWS.orders = () => `
@@ -340,7 +353,8 @@
           ${d.status === 'muat' && sj ? `<button class="btn btn-sm" data-bongkar="${sj.id}">Bongkar + Upload</button>` : ''}
           ${sj ? `<button class="btn btn-sm" data-track="${sj.id}">Update Posisi</button>
                   <button class="btn btn-sm" data-media="${sj.id}">Foto/Video Muat-Bongkar</button>
-                  <button class="btn btn-sm btn-navy" data-washare="${sj.id}">💬 Bagikan Posisi (WA)</button>` : ''}
+                  <button class="btn btn-sm btn-navy" data-washare="${sj.id}">💬 Bagikan Posisi (WA)</button>
+                  <button class="btn btn-sm btn-orange" data-walive="${sj.id}">📍 Kirim Lokasi Terkini (WA)</button>` : ''}
           ${d.status === 'bongkar' ? `<button class="btn btn-sm btn-navy" data-done="${d.id}">Tandai Selesai</button>` : ''}
           ${['pending', 'diterima', 'muat'].includes(d.status) ? `<button class="btn btn-sm btn-danger" data-dcancel="${d.id}">Batalkan</button>` : ''}
         </div></div>`;
@@ -361,6 +375,16 @@
     $$('#view [data-track]').forEach(b => b.onclick = () => positionForm(b.dataset.track));
     $$('#view [data-media]').forEach(b => b.onclick = () => mediaForm(b.dataset.media));
     $$('#view [data-washare]').forEach(b => b.onclick = () => waSharePos(b.dataset.washare));
+    $$('#view [data-walive]').forEach(b => b.onclick = () => {
+      const sjId = b.dataset.walive;
+      if (!navigator.geolocation) { waSharePos(sjId); return; }
+      toast('Mengambil posisi GPS terkini…');
+      navigator.geolocation.getCurrentPosition((p) => {
+        const arr = S.positions[sjId] = S.positions[sjId] || [];
+        arr.push({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), ts: new Date().toISOString(), note: 'Lokasi terkini driver' });
+        save(); waSharePos(sjId);
+      }, () => { toast('GPS gagal — memakai posisi terakhir yang tersimpan', true); waSharePos(sjId); }, { enableHighAccuracy: true, timeout: 8000 });
+    });
   };
 
   /* ===================== SURAT JALAN ===================== */
@@ -635,7 +659,7 @@
       <div class="field" style="display:flex;align-items:flex-end"><button class="btn btn-navy" id="t_find">Cari</button></div></div>
       <div id="t_result"></div></div>
     <div class="card" style="margin-top:14px"><div class="section-title">Peta Armada Aktif</div>
-      <select id="t_pick" style="max-width:300px;margin-bottom:10px"><option value="">Pilih surat jalan…</option>${S.sj.filter(s => s.status !== 'selesai').map(s => `<option value="${s.id}">${esc(s.no)} — ${esc(s.custName)}</option>`).join('')}</select>
+      <select id="t_pick" style="max-width:300px;margin-bottom:10px"><option value="">Pilih surat jalan…</option>${S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').map(s => `<option value="${s.id}">${esc(s.no)} — ${esc(s.custName)}</option>`).join('')}</select>
       <div id="t_map"></div></div>`;
   VIEWS.tracking_bind = () => {
     const shareBtn = (id, no) => `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-navy" data-washare="${id}">💬 Bagikan Posisi ke Pelanggan (WA)</button><a class="btn" href="track.html?no=${encodeURIComponent(no)}" target="_blank" rel="noopener">📍 Buka Halaman Lacak ↗</a></div>`;
@@ -644,6 +668,9 @@
       $('#t_result').innerHTML = pos.length ? `<div style="margin-top:12px">${badge(STATUS.sj, s.status)} <strong>${esc(s.custName)}</strong> ${esc(s.origin)}→${esc(s.dest)}<br><span class="muted">Posisi terakhir: ${esc(pos.slice(-1)[0].note || '')} (${new Date(pos.slice(-1)[0].ts).toLocaleString('id-ID')}) · ${pos.length} titik</span></div>${mapCanvas(pos)}${shareBtn(id, s.no)}` : `<p class="muted" style="margin-top:10px">Belum ada data posisi.</p>${shareBtn(id, s.no)}`; bindShare(); };
     $('#t_find').onclick = () => { const no = $('#t_no').value.trim(); const s = S.sj.find(x => x.no.toLowerCase() === no.toLowerCase()); if (!s) return toast('Surat jalan tidak ditemukan', true); show(s.id); };
     $('#t_pick').onchange = () => { const id = $('#t_pick').value; $('#t_map').innerHTML = id ? mapCanvas(S.positions[id] || []) : ''; };
+    /* Peta otomatis: langsung tampilkan armada aktif pertama tanpa perlu memilih */
+    const firstActive = S.sj.find(s => s.status !== 'selesai' && s.status !== 'batal');
+    if (firstActive) { $('#t_pick').value = firstActive.id; $('#t_map').innerHTML = mapCanvas(S.positions[firstActive.id] || []); }
   };
   const ONLINE = typeof DB.init === 'function';
   function mapCanvas(points) {
