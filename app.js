@@ -32,7 +32,7 @@
   const roleLabel = (r) => r === 'admin' ? 'Admin (Akses Penuh)' : r === 'staff' ? 'Admin Terbatas' : 'Driver';
   function initLogin() {
     const sel = $('#loginUser');
-    sel.innerHTML = S.users.map(u => `<option value="${u.id}">${esc(u.name)} — ${roleLabel(u.role)}</option>`).join('');
+    sel.innerHTML = S.users.map(u => `<option value="${u.id}">${esc(u.name)} — ${roleLabel(u.role)}${u.active === false ? ' (NONAKTIF)' : ''}</option>`).join('');
     $('#btnLogin').onclick = async () => {
       try { await DB.login(sel.value, $('#loginPin').value); USER = S.users.find(x => x.id === S.session); enterApp(); }
       catch (e) { toast(e.message || 'PIN salah', true); }
@@ -64,12 +64,20 @@
   }
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#btnPin')) openPinForm(); });
   /* Instal aplikasi: tersedia untuk SEMUA pengguna (admin 1/2/3/4/5 & driver) lewat sidebar */
+  const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   document.addEventListener('click', (e) => {
-    if (e.target.closest && e.target.closest('#btnInstall')) {
-      if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.then(() => { deferredPrompt = null; }); }
-      else toast('Buka menu browser (⋮ atau Share) → Install aplikasi / Tambahkan ke Layar Utama');
-    }
+    if (!(e.target.closest && e.target.closest('#btnInstall'))) return;
+    if (isStandalone()) return toast('Aplikasi sudah terinstal di perangkat ini — buka dari ikon ASI di layar utama, lalu login sebagai pengguna ini.');
+    if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.then(() => { deferredPrompt = null; }); return; }
+    modal('📲 Install Aplikasi ASI', `
+      <p style="margin-bottom:10px">Browser belum memunculkan prompt otomatis. Ikuti cara manual sesuai browser di HP ini:</p>
+      <div class="card" style="margin-bottom:10px"><strong>Chrome (Android):</strong> ketuk menu <strong>⋮</strong> (pojok kanan atas) → pilih <strong>"Install aplikasi"</strong> atau <strong>"Tambahkan ke layar utama"</strong> → konfirmasi.</div>
+      <div class="card" style="margin-bottom:10px"><strong>Samsung Internet:</strong> ketuk menu <strong>☰</strong> → <strong>"Tambahkan halaman ke"</strong> → <strong>"Layar utama"</strong>.</div>
+      <div class="card" style="margin-bottom:10px"><strong>iPhone / Safari:</strong> ketuk tombol <strong>Share (kotak dengan panah ↑)</strong> → <strong>"Add to Home Screen"</strong>.</div>
+      <p class="muted">Setelah terinstal, buka ikon <strong>ASI</strong> di layar utama → login dengan pengguna & PIN masing-masing (driver memakai PIN driver). Satu aplikasi bisa dipakai bergantian oleh admin & driver di perangkat yang sama.</p>
+      <div class="form-actions"><button class="btn btn-navy" id="mOk">Mengerti</button></div>`, () => { $('#mOk').onclick = closeModal; });
   });
+  window.addEventListener('appinstalled', () => toast('✅ Aplikasi ASI berhasil diinstal — buka dari layar utama'));
 
   /* ---------- nav & izin akses ---------- */
   const NAV_ADMIN = [
@@ -82,8 +90,8 @@
     ['reports', 'Laporan Keuangan', '📈'], ['settings', 'Pengaturan', '⚙️']
   ];
   const NAV_DRIVER = [
-    ['dashboard', 'Beranda', '📊'], ['myjobs', 'Tugas Saya', '🧑‍✈️'], ['sj', 'Surat Jalan', '🚚'],
-    ['tracking', 'Tracking', '📍'], ['stock', 'Stok', '📦']
+    ['dashboard', 'Beranda', '📊'], ['orders', 'Pesanan', '📦'], ['myjobs', 'Penugasan Saya', '🧑‍✈️'],
+    ['sj', 'Surat Jalan', '🚚'], ['tracking', 'Tracking', '📍']
   ];
   const isAdmin = () => USER.role === 'admin';
   const isStaff = () => USER.role === 'staff';
@@ -106,6 +114,7 @@
   const VIEWS = {};
   let CUR = 'dashboard';
   function go(v) {
+    if (USER && USER.active === false) { DB.logout(); return; }
     if (!canView(v)) { const first = navFor(USER)[0]; v = first ? first[0] : 'dashboard'; if (!canView(v)) { $('#view').innerHTML = '<div class="empty">Tidak ada akses. Hubungi Admin 1.</div>'; return; } }
     CUR = v;
     $$('#nav .nav-item').forEach(n => n.classList.toggle('active', n.dataset.v === v));
@@ -177,12 +186,14 @@
     const activeSj = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').length;
     const myJobs = S.dispatches.filter(d => isDriver() ? (d.driverId === USER.id && d.status !== 'selesai') : d.status === 'pending').length;
     const newJobs = isDriver() ? S.dispatches.filter(d => d.driverId === USER.id && d.status === 'pending') : [];
-    return `${newJobs.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--orange);background:#fff7f1;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-      <div style="font-size:26px">🔔</div>
-      <div><strong style="color:var(--orange)">Penugasan baru untuk Anda!</strong><br><span class="muted">${newJobs.map(d => esc(d.no)).join(', ')} — segera konfirmasi agar surat jalan dibuat otomatis.</span></div>
-      <div style="flex:1"></div>
-      <button class="btn btn-orange" id="dashGoJobs">Konfirmasi Sekarang →</button>
-    </div>` : ''}<div class="grid g4">
+    const doneBln = S.sj.filter(s => s.status === 'selesai' && new Date(s.date).getFullYear() === y && new Date(s.date).getMonth() === m).length;
+    const driverKpis = `<div class="grid g4">
+      <div class="kpi accent"><div class="lbl">Tugas Aktif Saya</div><div class="val">${myJobs}</div><div class="sub">penugasan belum selesai</div></div>
+      <div class="kpi"><div class="lbl">Menunggu Konfirmasi</div><div class="val" style="color:var(--orange)">${newJobs.length}</div><div class="sub">segera konfirmasi</div></div>
+      <div class="kpi"><div class="lbl">Surat Jalan Aktif</div><div class="val">${activeSj}</div><div class="sub">seluruh armada</div></div>
+      <div class="kpi"><div class="lbl">Selesai Bulan Ini</div><div class="val">${doneBln}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</div></div>
+    </div>`;
+    const adminKpis = `<div class="grid g4">
       <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${sjBln.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y} · ${sjThn.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Piutang Belum Lunas</div><div class="val" style="color:var(--orange)">${rp(piutang)}</div><div class="sub">${inv.filter(i => i.status !== 'lunas').length} faktur</div></div>
@@ -192,9 +203,9 @@
       <div class="kpi"><div class="lbl">Total Pesanan</div><div class="val">${S.orders.length}</div></div>
       <div class="kpi"><div class="lbl">Surat Jalan Aktif</div><div class="val">${activeSj}</div></div>
       <div class="kpi"><div class="lbl">Pelanggan</div><div class="val">${S.customers.length}</div></div>
-      <div class="kpi"><div class="lbl">${isDriver() ? 'Tugas Aktif' : 'Penugasan Menunggu'}</div><div class="val">${myJobs}</div></div>
+      <div class="kpi"><div class="lbl">Penugasan Menunggu</div><div class="val">${myJobs}</div></div>
     </div>
-    ${isDriver() ? '' : `<div class="card" style="margin-top:14px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-left:4px solid var(--orange)">
+    <div class="card" style="margin-top:14px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-left:4px solid var(--orange)">
       <div>
         <div style="font-size:13px;color:var(--muted)">Pengiriman Belum Ditagih (belum masuk invoice)</div>
         <div style="font-size:24px;font-weight:800;color:var(--orange)">${rp(uninvVal)}</div>
@@ -202,7 +213,13 @@
       </div>
       <div style="flex:1"></div>
       <button class="btn btn-navy" id="dashGoInv">Buat Invoice →</button>
-    </div>`}
+    </div>`;
+    return `${newJobs.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--orange);background:#fff7f1;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <div style="font-size:26px">🔔</div>
+      <div><strong style="color:var(--orange)">Penugasan baru untuk Anda!</strong><br><span class="muted">${newJobs.map(d => esc(d.no)).join(', ')} — segera konfirmasi agar surat jalan dibuat otomatis.</span></div>
+      <div style="flex:1"></div>
+      <button class="btn btn-orange" id="dashGoJobs">Konfirmasi Sekarang →</button>
+    </div>` : ''}${isDriver() ? driverKpis : adminKpis}
     <div class="card" style="margin-top:14px">
       <div class="section-title">Pengiriman Terbaru</div>
       ${sjTable(S.sj.slice(-6).reverse())}
@@ -212,12 +229,12 @@
 
   /* ===================== PESANAN ===================== */
   VIEWS.orders = () => `
-    <div class="toolbar"><div class="spacer"></div><button class="btn btn-navy" id="addOrder">+ Pesanan Baru</button></div>
-    <div class="tbl-wrap"><table><thead><tr><th>No. PO/Ref</th><th>Tanggal</th><th>Pelanggan</th><th>Muatan</th><th>Tujuan</th><th>Status</th><th></th></tr></thead>
+    <div class="toolbar">${isDriver() ? '<div class="pill">Mode lihat — pesanan dikelola admin</div>' : '<div class="spacer"></div><button class="btn btn-navy" id="addOrder">+ Pesanan Baru</button>'}</div>
+    <div class="tbl-wrap"><table><thead><tr><th>No. PO/Ref</th><th>Tanggal</th><th>Pelanggan</th><th>Muatan</th><th>Tujuan</th><th>Status</th>${isDriver() ? '' : '<th></th>'}</tr></thead>
     <tbody>${S.orders.slice().reverse().map(o => `<tr>
       <td><strong>${esc(o.ref)}</strong></td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td>
       <td>${esc(o.cargo)}</td><td>${esc(o.dest)}</td><td>${badge(STATUS.order, o.status)}</td>
-      <td><div class="row-actions"><button class="btn btn-sm" data-edit="${o.id}">Edit</button>${o.status !== 'batal' && o.status !== 'selesai' ? `<button class="btn btn-sm" data-ocancel="${o.id}">Batalkan</button>` : ''}<button class="btn btn-sm btn-danger" data-del="${o.id}">Hapus</button></div></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Belum ada pesanan</div></td></tr>'}</tbody></table></div>`;
+      ${isDriver() ? '' : `<td><div class="row-actions"><button class="btn btn-sm" data-edit="${o.id}">Edit</button>${o.status !== 'batal' && o.status !== 'selesai' ? `<button class="btn btn-sm" data-ocancel="${o.id}">Batalkan</button>` : ''}<button class="btn btn-sm btn-danger" data-del="${o.id}">Hapus</button></div></td>`}</tr>`).join('') || `<tr><td colspan="${isDriver() ? 6 : 7}"><div class="empty">Belum ada pesanan</div></td></tr>`}</tbody></table></div>`;
 
   /* Pembatalan berantai: pesanan -> penugasan -> surat jalan (yang sudah selesai tetap dipertahankan) */
   function cancelOrderCascade(id) {
@@ -230,6 +247,7 @@
     return { nd, ns };
   }
   VIEWS.orders_bind = () => {
+    if (isDriver()) return;
     $('#addOrder').onclick = () => orderForm();
     $$('#view [data-edit]').forEach(b => b.onclick = () => orderForm(find('orders', b.dataset.edit)));
     $$('#view [data-ocancel]').forEach(b => b.onclick = () => {
@@ -533,7 +551,8 @@
     let y = 23 + addr.length * 3.2;
     doc.text(`Telp/HP: ${c.phone} · ${c.website} · NPWP: ${c.npwp}`, X, y + 1);
     y += 3;
-    if (q) { pdfQr(doc, q.payload, W - M - 24, 12, 24); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(40); doc.text('Verifikasi: ' + q.code, W - M - 12, 39, { align: 'center' }); }
+    /* QR kecil di kanan atas kop — tidak turun melewati garis kop */
+    if (q) { pdfQr(doc, q.payload, W - M - 18, 8, 18); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(40); doc.text('Verifikasi: ' + q.code, W - M - 9, 28.5, { align: 'center' }); y = Math.max(y, 31); }
     doc.setDrawColor(0, 66, 130); doc.setLineWidth(0.8); doc.line(M, y, W - M, y);
     doc.setLineWidth(0.3); doc.line(M, y + 1, W - M, y + 1);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(0);
@@ -1500,8 +1519,8 @@
         <div class="field"><label>Website</label><input id="c_web" value="${esc(S.company.website)}"></div></div>
         <button class="btn btn-navy btn-sm" id="saveCo">Simpan Perusahaan</button></div>
       ${isAdmin() ? `<div class="card"><div class="section-title">Pengguna &amp; Hak Akses</div>
-        ${S.users.map(u => `<div class="list-item"><div><strong>${esc(u.name)}</strong> <span class="badge ${u.role === 'admin' ? 'b-prog' : u.role === 'staff' ? 'b-wait' : 'b-done'}">${roleLabel(u.role)}</span>${u.role === 'staff' ? `<br><span class="muted">${(u.perms || []).length} modul diizinkan</span>` : ''}${u.role === 'driver' ? `<br><span class="muted">HP: ${esc(u.phone || '-')} · Plat: ${esc(vehPlate(u.vehicleId) || '-')}</span>` : ''}</div>
-          <div class="row-actions">${u.role === 'driver' ? `<button class="btn btn-sm" data-dedit="${u.id}">Edit Data</button>` : ''}${u.role === 'staff' ? `<button class="btn btn-sm" data-perm="${u.id}">Atur Izin</button>` : ''}${u.id !== USER.id && u.role !== 'admin' ? `<button class="btn btn-sm btn-danger" data-udel="${u.id}">Hapus</button>` : ''}</div></div>`).join('')}
+        ${S.users.map(u => `<div class="list-item"><div><strong>${esc(u.name)}</strong> <span class="badge ${u.role === 'admin' ? 'b-prog' : u.role === 'staff' ? 'b-wait' : 'b-done'}">${roleLabel(u.role)}</span>${u.active === false ? ' <span class="badge b-cancel">NONAKTIF</span>' : ''}${u.role === 'staff' ? `<br><span class="muted">${(u.perms || []).length} modul diizinkan</span>` : ''}${u.role === 'driver' ? `<br><span class="muted">HP: ${esc(u.phone || '-')} · Plat: ${esc(vehPlate(u.vehicleId) || '-')}</span>` : ''}</div>
+          <div class="row-actions">${u.role === 'driver' ? `<button class="btn btn-sm" data-dedit="${u.id}">Edit Data</button>` : ''}${u.role === 'staff' ? `<button class="btn btn-sm" data-perm="${u.id}">Atur Izin</button>` : ''}${u.id !== USER.id && u.role !== 'admin' ? `<button class="btn btn-sm ${u.active === false ? 'btn-navy' : 'btn-orange'}" data-utoggle="${u.id}">${u.active === false ? '✅ Aktifkan' : '⛔ Nonaktifkan'}</button><button class="btn btn-sm btn-danger" data-udel="${u.id}">Hapus</button>` : ''}</div></div>`).join('')}
         <div class="grid g2" style="margin-top:10px"><input id="u_name" placeholder="Nama pengguna"><input id="u_pin" placeholder="PIN" maxlength="6"></div>
         <div class="field" style="margin-top:8px"><label>No. HP (khusus driver — otomatis tersinkron ke Surat Jalan)</label><input id="u_phone" placeholder="08xx-xxxx-xxxx"></div>
         <div class="field" style="margin-top:8px"><label>Peran baru</label><select id="u_role"><option value="staff">Admin Terbatas (izin diatur)</option><option value="driver">Driver</option></select></div>
@@ -1543,6 +1562,13 @@
     $('#saveFin').onclick = () => { S.finance = { modal: Number($('#fin_modal').value) || 0, kasAwal: Number($('#fin_kas').value) || 0 }; save(); toast('Modal & kas awal disimpan'); };
     $('#uAdd').onclick = () => { const n = $('#u_name').value.trim(); if (!n) return toast('Nama wajib diisi', true); const role = $('#u_role').value; const u = { id: rid('u'), name: n, role, username: n.toLowerCase().replace(/\s/g, ''), pin: $('#u_pin').value || '0000', phone: $('#u_phone').value.trim() }; if (role === 'staff') u.perms = ['dashboard', 'orders', 'invoices']; S.users.push(u); save(); go('settings'); toast(role === 'staff' ? 'Admin Terbatas ditambahkan — atur izinnya' : 'Driver ditambahkan'); };
     $$('#view [data-udel]').forEach(b => b.onclick = () => { if (confirm('Hapus pengguna?')) { S.users = S.users.filter(u => u.id !== b.dataset.udel); save(); go('settings'); } });
+    $$('#view [data-utoggle]').forEach(b => b.onclick = () => {
+      const u = find('users', b.dataset.utoggle); if (!u) return;
+      const off = u.active !== false;
+      if (off && !confirm('Nonaktifkan akun ' + u.name + '? Akun tidak bisa login sampai diaktifkan kembali.')) return;
+      u.active = off ? false : true; save(); go('settings');
+      toast(off ? 'Akun ' + u.name + ' dinonaktifkan' : 'Akun ' + u.name + ' diaktifkan kembali');
+    });
     $$('#view [data-perm]').forEach(b => b.onclick = () => permForm(find('users', b.dataset.perm)));
     $$('#view [data-dedit]').forEach(b => b.onclick = () => driverForm(find('users', b.dataset.dedit)));
     $('#tAdd').onclick = () => { const n = $('#t_dest').value.trim(); if (!n) return toast('Isi nama tujuan', true); if ((S.destinations || []).some(d => d.name.toLowerCase() === n.toLowerCase())) return toast('Tujuan sudah ada', true); (S.destinations = S.destinations || []).push({ id: rid('dst'), name: n }); save(); go('settings'); toast('Tujuan ditambahkan'); };

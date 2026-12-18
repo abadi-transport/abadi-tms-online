@@ -1,5 +1,64 @@
-/* Versi ONLINE: service worker network-only (tanpa cache) — hanya agar aplikasi bisa di-install.
-   Data selalu dari server; tidak ada mode offline. */
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', () => { /* teruskan ke jaringan apa adanya */ });
+/* Versi ONLINE: service worker caching penuh agar aplikasi memenuhi syarat instal PWA
+   (prompt "Install aplikasi" muncul di Chrome/Android seperti versi offline).
+   Data API TIDAK pernah di-cache — selalu dari server (real-time). */
+const CACHE = 'asi-online-v33';
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/styles.css',
+  './js/db.js',
+  './js/app.js',
+  './js/vendor/xlsx.full.min.js',
+  './js/vendor/jspdf.umd.min.js',
+  './js/vendor/jspdf.plugin.autotable.min.js',
+  './js/vendor/qrcode.js',
+  './js/vendor/leaflet.js',
+  './js/vendor/leaflet.css',
+  './track.html',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/maskable-512.png',
+  './icons/logo-atn.jpg'
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+
+  /* API & SSE: selalu jaringan, jangan pernah cache */
+  if (url.pathname.startsWith('/api/')) return;
+
+  /* Navigasi: network-first agar update langsung terpakai, fallback cache saat offline */
+  if (req.mode === 'navigate' || req.destination === 'document') {
+    e.respondWith(
+      fetch(req).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
+        return res;
+      }).catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+    );
+    return;
+  }
+
+  /* Aset statis: cache-first (abaikan ?v=), lalu jaringan & simpan */
+  e.respondWith(
+    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+      return res;
+    }).catch(() => caches.match(req, { ignoreSearch: true })))
+  );
+});

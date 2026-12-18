@@ -99,7 +99,7 @@ function broadcast(obj) { const msg = 'data: ' + JSON.stringify(obj) + '\n\n'; f
 function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, headers || {})); res.end(b); }
 function readBody(req) { return new Promise((res, rej) => { const chunks = []; let n = 0; req.on('data', c => { n += c.length; if (n > MAX_BODY) { rej(new Error('body terlalu besar')); req.destroy(); } else chunks.push(c); }); req.on('end', () => res(Buffer.concat(chunks))); req.on('error', rej); }); }
 function parseCookies(req) { const out = {}; (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) out[p.slice(0, i).trim()] = p.slice(i + 1).trim(); }); return out; }
-function authUser(req) { const t = parseCookies(req).sid; const uid = t && sessions[t]; return uid ? state.users.find(u => u.id === uid) : null; }
+function authUser(req) { const t = parseCookies(req).sid; const uid = t && sessions[t]; const u = uid ? state.users.find(x => x.id === uid) : null; return u && u.active === false ? null : u; }
 const clientIdOf = (req) => req.headers['x-client-id'] || '';
 
 /* ---------- state untuk klien (PIN tidak pernah dikirim; driver tanpa data keuangan) ---------- */
@@ -190,6 +190,7 @@ async function handleApi(req, res, url) {
     const b = JSON.parse((await readBody(req)).toString() || '{}');
     const u = state.users.find(x => x.id === b.userId);
     if (!u || String(b.pin) !== String(u.pin)) return send(res, 401, { ok: false, error: 'PIN salah' });
+    if (u.active === false) return send(res, 403, { ok: false, error: 'Akun ini dinonaktifkan oleh Admin 1 — hubungi admin' });
     const token = crypto.randomBytes(24).toString('hex');
     sessions[token] = u.id; persist();
     return send(res, 200, { ok: true, rev, state: clientState(u) }, { 'Set-Cookie': 'sid=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000' });
