@@ -103,13 +103,25 @@
     CUR = v;
     $$('#nav .nav-item').forEach(n => n.classList.toggle('active', n.dataset.v === v));
     $('#pageTitle').textContent = (NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
-    $('#sidebar')?.classList?.remove?.('open'); closeScrim();
+    $('.sidebar')?.classList.remove('open'); closeScrim();
     $('#view').innerHTML = VIEWS[v] ? VIEWS[v]() : '<div class="empty">Tidak tersedia</div>';
     if (VIEWS[v + '_bind']) VIEWS[v + '_bind']();
   }
   $('#btnMenu').onclick = () => { const sb = $('.sidebar'); sb.classList.toggle('open'); if (sb.classList.contains('open')) makeScrim(); else closeScrim(); };
   function makeScrim() { if (!$('.scrim')) { const d = document.createElement('div'); d.className = 'scrim'; d.onclick = () => { $('.sidebar').classList.remove('open'); closeScrim(); }; $('.shell').appendChild(d); } }
   function closeScrim() { $('.scrim')?.remove(); }
+  /* HP: geser kiri pada sidebar untuk menutup menu */
+  (() => {
+    const sb = $('.sidebar'); if (!sb) return;
+    let sx = null, sy = null;
+    sb.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    sb.addEventListener('touchend', e => {
+      if (sx === null) return;
+      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+      if (dx < -50 && Math.abs(dx) > Math.abs(dy) * 1.5) { sb.classList.remove('open'); closeScrim(); }
+      sx = sy = null;
+    }, { passive: true });
+  })();
 
   const find = (arr, id) => S[arr].find(x => x.id === id);
   const custName = (id) => find('customers', id)?.name || '-';
