@@ -123,6 +123,7 @@
     if (USER && USER.active === false) { DB.logout(); return; }
     if (!canView(v)) { const first = navFor(USER)[0]; v = first ? first[0] : 'dashboard'; if (!canView(v)) { $('#view').innerHTML = '<div class="empty">Tidak ada akses. Hubungi Admin 1.</div>'; return; } }
     CUR = v;
+    liveDestroy();
     $$('#nav .nav-item').forEach(n => n.classList.toggle('active', n.dataset.v === v));
     $('#pageTitle').textContent = (NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
     $('.sidebar')?.classList.remove('open'); closeScrim();
@@ -725,19 +726,23 @@
       <div class="grid g2"><div class="field"><label>Masukkan No. Surat Jalan</label><input id="t_no" placeholder="SJ-..."></div>
       <div class="field" style="display:flex;align-items:flex-end"><button class="btn btn-navy" id="t_find">Cari</button></div></div>
       <div id="t_result"></div></div>
-    <div class="card" style="margin-top:14px"><div class="section-title">Peta Armada Aktif</div>
+    <div class="card" style="margin-top:14px"><div class="section-title">Peta Armada Aktif <span class="pill">🛰 Satelit · ● Live</span></div>
       <select id="t_pick" style="max-width:300px;margin-bottom:10px"><option value="">Pilih surat jalan…</option>${S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').map(s => `<option value="${s.id}">${esc(s.no)} — ${esc(s.custName)}</option>`).join('')}</select>
-      <div id="t_map"></div></div>`;
+      <div id="t_map" class="map-box" style="height:440px"></div>
+      <div id="liveInfo" class="muted" style="margin-top:8px"></div></div>`;
   VIEWS.tracking_bind = () => {
     const shareBtn = (id, no) => `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-navy" data-washare="${id}">💬 Bagikan Posisi ke Pelanggan (WA)</button><a class="btn" href="track.html?no=${encodeURIComponent(no)}" target="_blank" rel="noopener">📍 Buka Halaman Lacak ↗</a></div>`;
     const bindShare = () => $$('#t_result [data-washare]').forEach(b => b.onclick = () => waSharePos(b.dataset.washare));
-    const show = (id) => { const s = find('sj', id); const pos = S.positions[id] || [];
+    let searchId = null;
+    const show = (id) => { searchId = id; const s = find('sj', id); const pos = S.positions[id] || [];
       $('#t_result').innerHTML = `<div style="margin-top:12px">${badge(STATUS.sj, s.status)} <strong>${esc(s.custName)}</strong> ${esc(s.origin)}→${esc(s.dest)}${pos.length ? `<br><span class="muted">Posisi terakhir: ${esc(pos.slice(-1)[0].note || '')} (${new Date(pos.slice(-1)[0].ts).toLocaleString('id-ID')}) · ${pos.length} titik</span>` : ''}</div>${timelineHtml(s)}${pos.length ? mapCanvas(pos) : '<p class="muted" style="margin-top:10px">Belum ada data posisi.</p>'}${shareBtn(id, s.no)}`; bindShare(); };
     $('#t_find').onclick = () => { const no = $('#t_no').value.trim(); const s = S.sj.find(x => x.no.toLowerCase() === no.toLowerCase()); if (!s) return toast('Surat jalan tidak ditemukan', true); show(s.id); };
-    $('#t_pick').onchange = () => { const id = $('#t_pick').value; $('#t_map').innerHTML = id ? mapCanvas(S.positions[id] || []) : ''; };
+    const pick = (id) => { if (!id) { liveDestroy(); $('#t_map').innerHTML = ''; $('#liveInfo').innerHTML = ''; return; } $('#t_map').innerHTML = '<div id="liveMapEl" class="map-leaflet" style="height:100%"></div>'; liveInit($('#liveMapEl'), id); };
+    $('#t_pick').onchange = () => pick($('#t_pick').value);
     /* Peta otomatis: langsung tampilkan armada aktif pertama tanpa perlu memilih */
     const firstActive = S.sj.find(s => s.status !== 'selesai' && s.status !== 'batal');
-    if (firstActive) { $('#t_pick').value = firstActive.id; $('#t_map').innerHTML = mapCanvas(S.positions[firstActive.id] || []); }
+    if (firstActive) { $('#t_pick').value = firstActive.id; pick(firstActive.id); }
+    TRACK_REFRESH = () => { liveUpdate(false); if (searchId && $('#t_result')) show(searchId); };
   };
   const ONLINE = typeof DB.init === 'function';
   function mapCanvas(points) {
@@ -747,10 +752,17 @@
     setTimeout(() => { const el = $('#' + id); if (!el) return; useLeaflet ? drawLeaflet(el, points) : drawMap(el, points); }, 0);
     return `<div class="map-box">${useLeaflet ? `<div id="${id}" class="map-leaflet"></div>` : `<canvas id="${id}" class="map-canvas"></canvas>`}<div class="track-info"><strong>${points.length} titik</strong> · Terakhir: ${new Date(points.slice(-1)[0].ts).toLocaleString('id-ID')}${useLeaflet ? ' · peta OpenStreetMap' : ' · mode offline (peta skema)'}</div></div>`;
   }
-  /* Peta jelas Leaflet + OpenStreetMap (online); fallback canvas saat offline */
+  /* Layer peta: default SATELIT (Esri) + pilihan peta jalan (OSM) */
+  function baseLayers(map) {
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' });
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri — Maxar, Earthstar Geographics' });
+    sat.addTo(map);
+    L.control.layers({ '🛰 Satelit': sat, '🗺 Peta Jalan': street }, null, { position: 'topright', collapsed: false }).addTo(map);
+  }
+  /* Peta jelas Leaflet (online); fallback canvas saat offline */
   function drawLeaflet(el, pts) {
     const map = L.map(el, { scrollWheelZoom: false });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    baseLayers(map);
     const ll = pts.map(p => [p.lat, p.lng]);
     if (ll.length > 1) L.polyline(ll, { color: '#F37226', weight: 4 }).addTo(map);
     pts.forEach((p, i) => L.circleMarker([p.lat, p.lng], { radius: i === pts.length - 1 ? 8 : 4, color: '#004282', fillColor: i === pts.length - 1 ? '#004282' : '#fff', fillOpacity: 1, weight: 2 }).addTo(map));
@@ -759,7 +771,51 @@
       .bindPopup(`<strong>Posisi terakhir</strong><br>${new Date(last.ts).toLocaleString('id-ID')}<br>${esc(last.note || '')}`);
     if (ll.length > 1) map.fitBounds(L.latLngBounds(ll).pad(0.25)); else map.setView(ll[0], 15);
     setTimeout(() => map.invalidateSize(), 100);
+    return map;
   }
+
+  /* ---- Peta LIVE armada (ala Gojek): truk bergerak halus mengikuti GPS, default satelit ---- */
+  let LIVE = null, liveTimer = null, TRACK_REFRESH = null;
+  function liveInit(el, sjId) {
+    liveDestroy();
+    if (!window.L || !navigator.onLine) { el.innerHTML = '<div class="map-fallback">Peta live membutuhkan internet.</div>'; return; }
+    const map = L.map(el, { scrollWheelZoom: false, zoomControl: true });
+    baseLayers(map);
+    const line = L.polyline([], { color: '#F37226', weight: 5 }).addTo(map);
+    const truck = L.marker([-8.65, 116.32], { icon: L.divIcon({ className: '', html: '<div class="map-pin live-truck">🚚</div>', iconSize: [38, 38], iconAnchor: [19, 19] }), zIndexOffset: 1000 }).addTo(map);
+    map.setView([-8.65, 116.32], 9);
+    LIVE = { map, line, truck, sjId, last: null, raf: null };
+    setTimeout(() => map.invalidateSize(), 100);
+    liveUpdate(true);
+    liveTimer = setInterval(() => liveUpdate(false), 5000);
+  }
+  function liveUpdate(fit) {
+    if (!LIVE || !LIVE.map) return;
+    const pts = S.positions[LIVE.sjId] || [];
+    const info = $('#liveInfo');
+    if (!pts.length) { if (info) info.innerHTML = 'Menunggu posisi GPS driver…'; return; }
+    const ll = pts.map(p => [p.lat, p.lng]);
+    LIVE.line.setLatLngs(ll);
+    const last = pts[pts.length - 1];
+    const target = [last.lat, last.lng];
+    const from = LIVE.last || target;
+    if (LIVE.raf) cancelAnimationFrame(LIVE.raf);
+    const start = performance.now(), dur = 1500;
+    const step = (now) => {
+      if (!LIVE) return;
+      const t = Math.min(1, (now - start) / dur);
+      const e = t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+      LIVE.truck.setLatLng([from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e]);
+      if (t < 1) LIVE.raf = requestAnimationFrame(step);
+    };
+    LIVE.raf = requestAnimationFrame(step);
+    LIVE.truck.bindPopup(`<strong>Posisi terakhir</strong><br>${new Date(last.ts).toLocaleString('id-ID')}<br>${esc(last.note || '')}`);
+    LIVE.last = target;
+    if (fit) { if (ll.length > 1) LIVE.map.fitBounds(L.latLngBounds(ll).pad(0.3)); else LIVE.map.setView(target, 15); }
+    else if (!LIVE.map.getBounds().pad(-0.25).contains(target)) LIVE.map.panTo(target, { animate: true, duration: 1 });
+    if (info) info.innerHTML = `<strong>${pts.length} titik GPS</strong> · Terakhir: ${new Date(last.ts).toLocaleString('id-ID')} · <span style="color:var(--ok);font-weight:700">● LIVE</span> — posisi bergerak otomatis mengikuti driver`;
+  }
+  function liveDestroy() { if (liveTimer) { clearInterval(liveTimer); liveTimer = null; } if (LIVE && LIVE.raf) cancelAnimationFrame(LIVE.raf); if (LIVE && LIVE.map) LIVE.map.remove(); LIVE = null; }
 
   /* ===================== NOTIFIKASI SUARA DRIVER ===================== */
   let AC = null;
@@ -808,8 +864,8 @@
       const lat = +p.coords.latitude.toFixed(6), lng = +p.coords.longitude.toFixed(6);
       const arr = S.positions[active.id] = S.positions[active.id] || [];
       const last = arr[arr.length - 1];
-      const moved = !last || distM(last, { lat, lng }) > 50;
-      const elapsed = !last || Date.now() - new Date(last.ts).getTime() > 30000;
+      const moved = !last || distM(last, { lat, lng }) > 25;
+      const elapsed = !last || Date.now() - new Date(last.ts).getTime() > 15000;
       if (moved || elapsed) {
         arr.push({ lat, lng, ts: new Date().toISOString(), note: 'GPS otomatis' });
         if (arr.length > 500) arr.splice(0, arr.length - 500);
@@ -1695,7 +1751,9 @@
   window.addEventListener('remote-update', () => {
     if (!USER) return;
     USER = S.users.find(u => u.id === S.session) || USER;
-    if (!$('#shell').classList.contains('hidden') && $('#modal').classList.contains('hidden')) go(CUR);
+    if ($('#shell').classList.contains('hidden') || !$('#modal').classList.contains('hidden')) return;
+    if (CUR === 'tracking' && TRACK_REFRESH) { TRACK_REFRESH(); return; }
+    go(CUR);
   });
   window.addEventListener('sync-error', (e) => toast('Gagal menyimpan ke server: ' + e.detail, true));
 })();

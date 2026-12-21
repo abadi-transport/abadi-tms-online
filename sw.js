@@ -1,7 +1,7 @@
 /* Versi ONLINE: service worker caching penuh agar aplikasi memenuhi syarat instal PWA
    (prompt "Install aplikasi" muncul di Chrome/Android seperti versi offline).
    Data API TIDAK pernah di-cache — selalu dari server (real-time). */
-const CACHE = 'asi-online-v33';
+const CACHE = 'asi-online-v36';
 const SHELL = [
   './',
   './index.html',
@@ -53,7 +53,20 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  /* Aset statis: cache-first (abaikan ?v=), lalu jaringan & simpan */
+  /* File inti aplikasi: NETWORK-FIRST agar update (Owner, fitur baru) langsung terpakai, fallback cache saat offline */
+  const core = /(^|\/)(app\.js|db\.js|styles\.css|manifest\.webmanifest|track\.html|beranda\.html|profil\.html|index\.html)$/;
+  if (core.test(url.pathname)) {
+    e.respondWith(
+      fetch(req).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        return res;
+      }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  /* Aset statis lain (vendor/icon/gambar): cache-first (abaikan ?v=), lalu jaringan & simpan */
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
       const copy = res.clone();

@@ -64,31 +64,45 @@
     <div id="err" class="err"></div>
   </div>
   <div id="out"></div>
-  <p class="muted" style="text-align:center">Halaman ini menyegarkan posisi otomatis tiap 15 detik. <a href="./">← Kembali ke aplikasi</a></p>
+  <p class="muted" style="text-align:center">Halaman ini menyegarkan posisi otomatis tiap 8 detik. <a href="./">← Kembali ke aplikasi</a></p>
 </div>
 <script src="js/vendor/leaflet.js?v=31"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const STATUS = { jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'], batal:['Dibatalkan','b-wait'] };
-let timer = null, current = '', map = null, layers = null, lastData = null;
+let timer = null, current = '', map = null, layers = null, lastData = null, truck = null, line = null, lastLL = null, raf = null, firstFit = true;
 
 function renderMap(pos) {
   const el = $('#map'); if (!el || !window.L) return;
   if (!map) {
     map = L.map(el, { scrollWheelZoom: false });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' });
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri — Maxar, Earthstar Geographics' });
+    sat.addTo(map);
+    L.control.layers({ '🛰 Satelit': sat, '🗺 Peta Jalan': street }, null, { position: 'topright', collapsed: false }).addTo(map);
     layers = L.layerGroup().addTo(map);
+    line = L.polyline([], { color: '#F37226', weight: 5 }).addTo(layers);
+    truck = L.marker([-8.65, 116.32], { icon: L.divIcon({ className: '', html: '<div class="map-pin" style="font-size:30px;line-height:38px">🚚</div>', iconSize: [38, 38], iconAnchor: [19, 19] }), zIndexOffset: 1000 }).addTo(layers);
+    map.setView([-8.65, 116.32], 9);
+    firstFit = true;
   }
-  layers.clearLayers();
-  if (!pos.length) { map.setView([-8.65, 116.32], 9); return; }
+  if (!pos.length) return;
   const ll = pos.map(p => [p.lat, p.lng]);
-  if (ll.length > 1) L.polyline(ll, { color: '#F37226', weight: 4 }).addTo(layers);
-  pos.forEach((p, i) => L.circleMarker([p.lat, p.lng], { radius: i === pos.length - 1 ? 8 : 4, color: '#004282', fillColor: i === pos.length - 1 ? '#004282' : '#fff', fillOpacity: 1, weight: 2 }).addTo(layers));
+  line.setLatLngs(ll);
+  layers.eachLayer(l => { if (l instanceof L.CircleMarker) layers.removeLayer(l); });
+  pos.forEach((p, i) => { if (i < pos.length - 1) L.circleMarker([p.lat, p.lng], { radius: 3, color: '#004282', fillColor: '#fff', fillOpacity: 1, weight: 2 }).addTo(layers); });
   const last = pos[pos.length - 1];
-  L.marker([last.lat, last.lng], { icon: L.divIcon({ className: '', html: '<div class="map-pin">🚚</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(layers)
-    .bindPopup('<strong>Posisi terakhir armada</strong><br>' + new Date(last.ts).toLocaleString('id-ID') + '<br>' + esc(last.note || ''));
-  if (ll.length > 1) map.fitBounds(L.latLngBounds(ll).pad(0.25)); else map.setView(ll[0], 15);
+  const target = [last.lat, last.lng];
+  const from = lastLL || target;
+  if (raf) cancelAnimationFrame(raf);
+  const start = performance.now(), dur = 1200;
+  const step = (now) => { const t = Math.min(1, (now - start) / dur); const e = t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t; truck.setLatLng([from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e]); if (t < 1) raf = requestAnimationFrame(step); };
+  raf = requestAnimationFrame(step);
+  truck.bindPopup('<strong>Posisi terakhir armada</strong><br>' + new Date(last.ts).toLocaleString('id-ID') + '<br>' + esc(last.note || ''));
+  lastLL = target;
+  if (firstFit) { if (ll.length > 1) map.fitBounds(L.latLngBounds(ll).pad(0.3)); else map.setView(target, 15); firstFit = false; }
+  else if (!map.getBounds().pad(-0.25).contains(target)) map.panTo(target, { animate: true });
   setTimeout(() => map.invalidateSize(), 100);
 }
 
@@ -150,7 +164,7 @@ async function track(no) {
           <button class="wa" id="waBtn">💬 Bagikan via WhatsApp</button>
           <button id="bigMap">🗺 Buka Peta Besar</button>
         </div>
-        <p class="pulse">● Live — posisi GPS driver menyegarkan otomatis tiap 15 detik</p>
+        <p class="pulse">● LIVE — posisi GPS driver menyegarkan otomatis tiap 8 detik, truk bergerak mengikuti perjalanan</p>
       </div>`;
       $('#waBtn').onclick = shareWA;
       $('#bigMap').onclick = () => { const p = (lastData.positions || []).slice(-1)[0]; if (p) window.open('https://www.openstreetmap.org/?mlat=' + p.lat + '&mlon=' + p.lng + '#map=15/' + p.lat + '/' + p.lng, '_blank'); else window.open('https://www.openstreetmap.org/', '_blank'); };
@@ -165,9 +179,9 @@ async function track(no) {
     start();
   } catch { $('#err').textContent = 'Gagal terhubung ke server. Periksa internet Anda.'; }
 }
-function start() { stop(); timer = setInterval(() => current && track(current), 15000); }
+function start() { stop(); timer = setInterval(() => current && track(current), 8000); }
 function stop() { if (timer) clearInterval(timer); timer = null; }
-$('#go').onclick = () => { const v = $('#no').value.trim(); if (v) { if (map) { map.remove(); map = null; layers = null; } $('#out').innerHTML = ''; track(v); } };
+$('#go').onclick = () => { const v = $('#no').value.trim(); if (v) { if (map) { map.remove(); map = null; layers = null; truck = null; line = null; lastLL = null; firstFit = true; } $('#out').innerHTML = ''; track(v); } };
 $('#no').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 const q = new URLSearchParams(location.search).get('no');
 if (q) { $('#no').value = q; track(q); }
