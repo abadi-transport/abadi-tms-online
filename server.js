@@ -291,7 +291,10 @@ async function handleApi(req, res, url) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.json': 'application/json' };
 function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
-  if (rel === '/') rel = '/index.html';
+  /* Domain resmi: www / apex -> website profil; app / onrender -> aplikasi ASI */
+  const host = (req.headers.host || '').split(':')[0].toLowerCase();
+  const isWebsite = host === 'www.abaditransportnusindo.com' || host === 'abaditransportnusindo.com';
+  if (rel === '/') rel = isWebsite ? '/beranda.html' : '/index.html';
   const base = path.basename(rel);
   /* Jangan pernah sajikan kode server / data internal */
   if (rel.startsWith('/data/') || base === 'server.js' || base === 'package.json' || base === '.gitignore') {
