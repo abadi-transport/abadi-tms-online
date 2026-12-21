@@ -223,45 +223,64 @@
     const myJobs = S.dispatches.filter(d => isDriver() ? (d.driverId === USER.id && d.status !== 'selesai') : d.status === 'pending').length;
     const newJobs = isDriver() ? S.dispatches.filter(d => d.driverId === USER.id && d.status === 'pending') : [];
     const doneBln = S.sj.filter(s => s.status === 'selesai' && new Date(s.date).getFullYear() === y && new Date(s.date).getMonth() === m).length;
-    const driverKpis = `<div class="grid g4">
-      <div class="kpi accent"><div class="lbl">Tugas Aktif Saya</div><div class="val">${myJobs}</div><div class="sub">penugasan belum selesai</div></div>
-      <div class="kpi"><div class="lbl">Menunggu Konfirmasi</div><div class="val" style="color:var(--orange)">${newJobs.length}</div><div class="sub">segera konfirmasi</div></div>
-      <div class="kpi"><div class="lbl">Surat Jalan Aktif</div><div class="val">${activeSj}</div><div class="sub">seluruh armada</div></div>
-      <div class="kpi"><div class="lbl">Selesai Bulan Ini</div><div class="val">${doneBln}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</div></div>
-    </div>`;
-    const adminKpis = `<div class="grid g4">
-      <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${sjBln.length} pengiriman</div></div>
+    const h = now.getHours();
+    const greet = h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
+    const firstName = esc((USER.name || 'Pengguna').split(' ')[0]);
+    const totalKirim = sjOk.length;
+    const terkirim = S.sj.filter(s => s.status === 'selesai').length;
+    /* Aksi cepat ala aplikasi */
+    const quick = isDriver()
+      ? [['myjobs', '🧑‍✈️', 'Tugas Saya'], ['sj', '🚚', 'Surat Jalan'], ['tracking', '📍', 'Lacak Armada'], ['orders', '📦', 'Pesanan']]
+      : [['orders', '📦', 'Pesanan'], ['dispatch', '🧑‍✈️', 'Penugasan'], ['sj', '🚚', 'Surat Jalan'], ['invoices', '🧾', 'Invoice']];
+    const quickHtml = `<div class="quick-grid">${quick.map(([v, ic, l]) => `<button class="quick-item" data-go="${v}"><span class="q-ico">${ic}</span><span class="q-lbl">${l}</span></button>`).join('')}</div>`;
+    /* Kartu statistik utama (gradien oranye ala poster) */
+    const statHero = isDriver()
+      ? `<div class="stat-hero"><div class="sh-main"><div class="sh-lbl">Tugas Aktif Saya</div><div class="sh-big">${myJobs}</div><div class="sh-sub">penugasan belum selesai</div></div><div class="sh-side"><div><div class="sh-num">${newJobs.length}</div><div class="sh-cap">Menunggu Konfirmasi</div></div><div><div class="sh-num">${doneBln}</div><div class="sh-cap">Selesai Bulan Ini</div></div></div></div>`
+      : `<div class="stat-hero"><div class="sh-main"><div class="sh-lbl">Total Pengiriman</div><div class="sh-big">${totalKirim}</div><div class="sh-sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${sjBln.length} pengiriman bulan ini</div></div><div class="sh-side"><div><div class="sh-num">${activeSj}</div><div class="sh-cap">Dalam Perjalanan</div></div><div><div class="sh-num">${terkirim}</div><div class="sh-cap">Terkirim</div></div></div></div>`;
+    /* KPI keuangan (admin/owner) */
+    const finKpis = (isAdmin() || isOwner()) ? `<div class="grid g4" style="margin-top:14px">
+      <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${sjBln.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y} · ${sjThn.length} pengiriman</div></div>
       <div class="kpi"><div class="lbl">Piutang Belum Lunas</div><div class="val" style="color:var(--orange)">${rp(piutang)}</div><div class="sub">${inv.filter(i => i.status !== 'lunas').length} faktur</div></div>
-      <div class="kpi"><div class="lbl">Biaya Bulan Ini</div><div class="val" style="color:var(--bad)">${rp(biayaBln)}</div><div class="sub">${(isAdmin() || isOwner()) ? 'Laba: ' + rp(omzetBln - biayaBln) : 'Biaya operasional bulan ini'}</div></div>
+      <div class="kpi"><div class="lbl">Laba Bulan Ini</div><div class="val" style="color:var(--ok)">${rp(omzetBln - biayaBln)}</div><div class="sub">Biaya: ${rp(biayaBln)}</div></div>
     </div>
-    <div class="grid g4" style="margin-top:14px">
+    <div class="card" style="margin-top:14px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-left:4px solid var(--orange)">
+      <div><div style="font-size:13px;color:var(--muted)">Pengiriman Belum Ditagih (belum masuk invoice)</div><div style="font-size:24px;font-weight:800;color:var(--orange)">${rp(uninvVal)}</div><div style="font-size:12px;color:var(--muted)">${uninv.length} surat jalan · ongkos SJ yang belum dibuatkan invoice</div></div>
+      <div style="flex:1"></div><button class="btn btn-navy" id="dashGoInv">Buat Invoice →</button>
+    </div>` : (isStaff() ? `<div class="grid g4" style="margin-top:14px">
       <div class="kpi"><div class="lbl">Total Pesanan</div><div class="val">${S.orders.length}</div></div>
       <div class="kpi"><div class="lbl">Surat Jalan Aktif</div><div class="val">${activeSj}</div></div>
       <div class="kpi"><div class="lbl">Pelanggan</div><div class="val">${S.customers.length}</div></div>
       <div class="kpi"><div class="lbl">Penugasan Menunggu</div><div class="val">${myJobs}</div></div>
+    </div>` : '');
+    /* Peta lacak pengiriman (preview armada aktif pertama) */
+    const firstActive = S.sj.find(s => s.status !== 'selesai' && s.status !== 'batal');
+    const mapPos = firstActive ? (S.positions[firstActive.id] || []) : [];
+    const mapCard = `<div class="card" style="margin-top:14px">
+      <div class="section-title">Lacak Pengiriman ${firstActive ? `<button class="btn btn-sm btn-navy" id="dashGoTrack">Buka Tracking →</button>` : ''}</div>
+      ${firstActive ? `<div class="muted" style="margin-bottom:8px"><strong>${esc(firstActive.no)}</strong> · ${esc(firstActive.origin)} → ${esc(firstActive.dest)} ${badge(STATUS.sj, firstActive.status)}</div>${mapPos.length ? mapCanvas(mapPos) : '<div class="map-box"><div class="map-fallback">Menunggu posisi GPS driver…</div></div>'}` : '<div class="empty">Belum ada pengiriman aktif.</div>'}
+    </div>`;
+    return `<div class="dash-hero">
+      <div><div class="dh-greet">${greet}, ${firstName} 👋</div><div class="dh-sub">${isDriver() ? 'Pantau kiriman Anda hari ini.' : 'Pantau operasional & keuangan PT Abadi Transport Nusindo hari ini.'}</div></div>
+      <div class="dh-bell">🔔</div>
     </div>
-    <div class="card" style="margin-top:14px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-left:4px solid var(--orange)">
-      <div>
-        <div style="font-size:13px;color:var(--muted)">Pengiriman Belum Ditagih (belum masuk invoice)</div>
-        <div style="font-size:24px;font-weight:800;color:var(--orange)">${rp(uninvVal)}</div>
-        <div style="font-size:12px;color:var(--muted)">${uninv.length} surat jalan · ongkos SJ yang belum dibuatkan invoice</div>
-      </div>
-      <div style="flex:1"></div>
-      <button class="btn btn-navy" id="dashGoInv">Buat Invoice →</button>
-    </div>`;
-    return `${newJobs.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--orange);background:#fff7f1;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-      <div style="font-size:26px">🔔</div>
-      <div><strong style="color:var(--orange)">Penugasan baru untuk Anda!</strong><br><span class="muted">${newJobs.map(d => esc(d.no)).join(', ')} — segera konfirmasi agar surat jalan dibuat otomatis.</span></div>
-      <div style="flex:1"></div>
-      <button class="btn btn-orange" id="dashGoJobs">Konfirmasi Sekarang →</button>
-    </div>` : ''}${isDriver() ? driverKpis : adminKpis}
-    <div class="card" style="margin-top:14px">
-      <div class="section-title">Pengiriman Terbaru</div>
-      ${sjTable(S.sj.slice(-6).reverse())}
-    </div>`;
+    <div class="dash-search"><input id="dashTrackNo" placeholder="Lacak No. Surat Jalan… (mis. SJ-20261221-058)"><button class="btn btn-orange" id="dashTrackBtn">🔎</button></div>
+    ${newJobs.length ? `<div class="card" style="margin:14px 0;border-left:4px solid var(--orange);background:#fff7f1;display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div style="font-size:26px">🔔</div><div><strong style="color:var(--orange)">Penugasan baru untuk Anda!</strong><br><span class="muted">${newJobs.map(d => esc(d.no)).join(', ')} — segera konfirmasi agar surat jalan dibuat otomatis.</span></div><div style="flex:1"></div><button class="btn btn-orange" id="dashGoJobs">Konfirmasi Sekarang →</button></div>` : ''}
+    ${statHero}
+    ${quickHtml}
+    ${finKpis}
+    ${mapCard}
+    <div class="card" style="margin-top:14px"><div class="section-title">Pengiriman Terbaru</div>${sjTable(S.sj.slice(-6).reverse())}</div>`;
   };
-  VIEWS.dashboard_bind = () => { const b = $('#dashGoInv'); if (b) b.onclick = () => go('invoices'); const j = $('#dashGoJobs'); if (j) j.onclick = () => go('myjobs'); };
+  VIEWS.dashboard_bind = () => {
+    const b = $('#dashGoInv'); if (b) b.onclick = () => go('invoices');
+    const j = $('#dashGoJobs'); if (j) j.onclick = () => go('myjobs');
+    const t = $('#dashGoTrack'); if (t) t.onclick = () => go('tracking');
+    $$('#view [data-go]').forEach(x => x.onclick = () => go(x.dataset.go));
+    const doTrack = () => { const no = ($('#dashTrackNo').value || '').trim(); go('tracking'); setTimeout(() => { const inp = $('#t_no'); if (inp && no) { inp.value = no; $('#t_find').click(); } }, 60); };
+    const sb = $('#dashTrackBtn'); if (sb) sb.onclick = doTrack;
+    const si = $('#dashTrackNo'); if (si) si.addEventListener('keydown', e => { if (e.key === 'Enter') doTrack(); });
+  };
 
   /* ===================== PESANAN ===================== */
   VIEWS.orders = () => `
