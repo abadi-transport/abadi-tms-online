@@ -1,6 +1,8 @@
 /* ===== Data layer ONLINE: server API + SSE real-time (pengganti localStorage/IndexedDB) ===== */
 const DB = (() => {
   const clientId = 'c' + Math.random().toString(36).slice(2, 10);
+  /* Identitas unik perangkat (persisten) — untuk kunci penugasan driver di server */
+  const deviceId = (() => { let d = localStorage.getItem('asi_device_id'); if (!d) { d = 'dev_' + Math.random().toString(36).slice(2, 10); localStorage.setItem('asi_device_id', d); } return d; })();
   let state = {};
   let rev = 0;
   let authed = false;
@@ -10,7 +12,7 @@ const DB = (() => {
   async function api(path, method, body) {
     const r = await fetch(path, {
       method: method || 'GET',
-      headers: { 'Content-Type': 'application/json', 'X-Client-Id': clientId },
+      headers: { 'Content-Type': 'application/json', 'X-Client-Id': clientId, 'X-Device-Id': deviceId },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
     if (r.status === 401 && authed) { location.reload(); throw new Error('Sesi berakhir'); }
@@ -55,7 +57,7 @@ const DB = (() => {
   window.addEventListener('beforeunload', () => {
     if (!authed || !pushT) return;
     clearTimeout(pushT);
-    try { fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client-Id': clientId }, body: JSON.stringify({ state, rev }), keepalive: true }); } catch {}
+    try { fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Client-Id': clientId, 'X-Device-Id': deviceId }, body: JSON.stringify({ state, rev }), keepalive: true }); } catch {}
   });
 
   /* ---- SSE: perubahan dari perangkat lain -> segarkan otomatis ---- */

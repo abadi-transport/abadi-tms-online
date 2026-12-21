@@ -32,6 +32,21 @@
   .pulse { color:var(--orange); font-size:12px; margin-top:8px; }
   a { color:var(--navy); }
   .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  /* Timeline ala Shopee — status terbaru di atas */
+  .tl { position:relative; margin:14px 0 4px; padding-left:6px; }
+  .tl-item { position:relative; padding:0 0 16px 26px; border-left:2px solid var(--line); margin-left:8px; }
+  .tl-item:last-child { border-left-color:transparent; padding-bottom:2px; }
+  .tl-dot { position:absolute; left:-8px; top:2px; width:14px; height:14px; border-radius:50%; background:#fff; border:2px solid var(--line); }
+  .tl-item.done { border-left-color:#1a9d54; }
+  .tl-item.done .tl-dot { background:#1a9d54; border-color:#1a9d54; }
+  .tl-item.current .tl-dot { background:var(--orange); border-color:var(--orange); box-shadow:0 0 0 4px rgba(243,114,38,.2); }
+  .tl-item.current .tl-label { color:var(--orange); }
+  .tl-label { font-weight:700; font-size:13.5px; }
+  .tl-item:not(.done) .tl-label { color:#68788a; font-weight:600; }
+  .tl-desc { font-size:12.5px; color:#68788a; margin-top:2px; }
+  .tl-time { font-size:11.5px; color:#68788a; margin-top:2px; }
+  .tl-batal { background:#fbe0e0; color:#b02b2b; border-radius:10px; padding:12px; font-size:13px; margin-top:10px; }
+  .tl-title { font-size:13px; font-weight:700; color:var(--navy); margin-top:14px; border-left:3px solid var(--orange); padding-left:8px; }
 </style>
 </head>
 <body>
@@ -77,6 +92,27 @@ function renderMap(pos) {
   setTimeout(() => map.invalidateSize(), 100);
 }
 
+function fmtT(t) { return t ? new Date(t).toLocaleString('id-ID', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) : ''; }
+function renderTimeline(d) {
+  const el = $('#tl'); if (!el) return;
+  if (d.status === 'batal') { el.innerHTML = '<div class="tl-batal">⛔ Pengiriman ini dibatalkan.</div>'; return; }
+  const pos = d.positions || []; const st = d.status;
+  const steps = [
+    { label:'Pesanan diterima', desc:d.orderRef ? 'Ref ' + d.orderRef : 'Pesanan pelanggan', ts:d.orderDate || d.date, done:true },
+    { label:'Driver ditugaskan', desc:(d.driverName || 'Driver') + (d.plate ? ' · ' + d.plate : ''), ts:d.dispatchWhen || d.date, done:true },
+    { label:'Dikonfirmasi driver — Surat Jalan dibuat', desc:d.no, ts:d.confirmAt || d.date, done:true },
+    { label:'Dalam perjalanan', desc:pos.length ? pos.length + ' titik GPS terkirim' : 'Menunggu posisi GPS driver', ts:pos[0] && pos[0].ts, done:pos.length > 0 || st === 'tiba' || st === 'selesai' },
+    { label:'Tiba di tujuan — bongkar', desc:d.dest, ts:d.tibaAt || ((st === 'tiba' || st === 'selesai') ? (pos.slice(-1)[0] || {}).ts : null), done:st === 'tiba' || st === 'selesai' },
+    { label:'Selesai — terkirim', desc:'Terima kasih telah menggunakan ATN', ts:d.doneAt, done:st === 'selesai' }
+  ];
+  let cur = -1; steps.forEach((x, i) => { if (x.done) cur = i; });
+  el.innerHTML = '<div class="tl">' + steps.slice().reverse().map((x) => {
+    const i = steps.indexOf(x);
+    const cls = x.done ? (i === cur ? 'tl-item done current' : 'tl-item done') : 'tl-item';
+    return '<div class="' + cls + '"><div class="tl-dot"></div><div class="tl-body"><div class="tl-label">' + esc(x.label) + '</div>' + (x.desc ? '<div class="tl-desc">' + esc(x.desc) + '</div>' : '') + (x.ts ? '<div class="tl-time">' + fmtT(x.ts) + '</div>' : '') + '</div></div>';
+  }).join('') + '</div>';
+}
+
 function shareWA() {
   if (!lastData) return;
   const pos = lastData.positions || []; const last = pos[pos.length - 1];
@@ -106,7 +142,9 @@ async function track(no) {
           <dt>Armada</dt><dd>${esc(d.plate || '-')}</dd>
           <dt>Driver</dt><dd>${esc(d.driverName || '-')}</dd>
         </dl>
-        <div id="map"></div>
+        <div class="tl-title">Status Pengiriman</div>
+        <div id="tl"></div>
+        <div id="map" style="margin-top:12px"></div>
         <div id="posInfo" style="margin-top:10px"></div>
         <div class="btns">
           <button class="wa" id="waBtn">💬 Bagikan via WhatsApp</button>
@@ -119,6 +157,7 @@ async function track(no) {
     } else {
       $('#stBadge').className = 'badge ' + st[1]; $('#stBadge').textContent = st[0];
     }
+    renderTimeline(d);
     $('#posInfo').innerHTML = last
       ? `<span class="muted">Posisi terakhir: <strong>${esc(last.note || '(tanpa catatan)')}</strong> · ${new Date(last.ts).toLocaleString('id-ID')} · ${pos.length} titik terkirim</span>`
       : '<span class="muted">Belum ada titik posisi dari driver — akan muncul otomatis saat perjalanan berlangsung.</span>';

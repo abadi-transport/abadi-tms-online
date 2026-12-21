@@ -35,6 +35,7 @@ const seed = () => ({
     { id: 'u_admin3', name: 'Admin 3', role: 'staff', username: 'admin3', pin: '4444', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
     { id: 'u_admin4', name: 'Admin 4', role: 'staff', username: 'admin4', pin: '5555', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
     { id: 'u_admin5', name: 'Admin 5', role: 'staff', username: 'admin5', pin: '6666', phone: '', perms: ['dashboard', 'orders', 'invoices'] },
+    { id: 'u_owner', name: 'Owner', role: 'owner', username: 'owner', pin: '7777', phone: '' },
     { id: 'u_drv1', name: 'Driver 1', role: 'driver', username: 'driver1', pin: '3333', phone: '' }
   ],
   customers: [], vehicles: [], destinations: [], orders: [], dispatches: [], sj: [], routes: [], positions: {},
@@ -111,6 +112,8 @@ function clientState(user) {
     out.invoices = []; out.payments = []; out.expenses = []; out.debts = [];
     out.cashAccounts = []; out.cashTx = []; out.audits = []; out.assets = [];
     out.finance = { modal: 0, kasAwal: 0 };
+    /* driver hanya menerima penugasan miliknya sendiri */
+    out.dispatches = out.dispatches.filter(d => d.driverId === user.id);
   }
   return out;
 }
@@ -123,12 +126,18 @@ const PERM_COLLECTIONS = {
   cash: ['cashAccounts', 'cashTx'], audit: ['audits', 'stock', 'cashAccounts', 'cashTx'], stock: ['stock'], assets: ['assets']
 };
 function maxCounters(a, b) { const out = Object.assign({}, a); for (const k in (b || {})) out[k] = Math.max(Number(out[k]) || 0, Number(b[k]) || 0); return out; }
-function mergeState(incoming, user) {
+function mergeState(incoming, user, deviceId) {
   const inc = JSON.parse(JSON.stringify(incoming || {}));
   delete inc.session;
+  const lockOkSrv = (d) => !d.lockDevice || d.lockDevice === deviceId;
   let out;
   if (user.role === 'admin') {
     out = Object.assign({}, state, inc);
+  } else if (user.role === 'owner') {
+    /* Owner: menulis semua modul operasional, TIDAK boleh mengubah Pengaturan (users/company/tax/finance/customers/vehicles/destinations) */
+    out = Object.assign({}, state);
+    const allow = new Set(); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
+    for (const c of allow) if (c in inc) out[c] = inc[c];
   } else if (user.role === 'staff') {
     out = Object.assign({}, state);
     const perms = Array.isArray(user.perms) ? user.perms : [];
@@ -138,13 +147,34 @@ function mergeState(incoming, user) {
     out = Object.assign({}, state);
     const mineD = new Set(state.dispatches.filter(d => d.driverId === user.id).map(d => d.id));
     const mineSJ = new Set(state.sj.filter(s => s.driverId === user.id).map(s => s.id));
-    if (Array.isArray(inc.dispatches)) out.dispatches = state.dispatches.map(d => { const u = inc.dispatches.find(x => x.id === d.id); return (u && d.driverId === user.id) ? u : d; });
+    if (Array.isArray(inc.dispatches)) out.dispatches = state.dispatches.map(d => {
+      const u = inc.dispatches.find(x => x.id === d.id);
+      if (!u || d.driverId !== user.id) return d;
+      if (!lockOkSrv(d)) return d; /* terkunci di perangkat driver lain — tolak perubahan */
+      if (!d.lockDevice && u.status !== 'pending') { u.lockDevice = deviceId; u.lockAt = new Date().toISOString(); }
+      return u;
+    });
     if (Array.isArray(inc.sj)) {
-      out.sj = state.sj.map(s => { const u = inc.sj.find(x => x.id === s.id); return (u && s.driverId === user.id) ? u : s; });
+      out.sj = state.sj.map(s => {
+        const u = inc.sj.find(x => x.id === s.id);
+        if (!u || s.driverId !== user.id) return s;
+        const ld = s.dispatchId ? state.dispatches.find(d => d.id === s.dispatchId) : null;
+        if (ld && !lockOkSrv(ld)) return s;
+        return u;
+      });
       inc.sj.forEach(s => { if (s.driverId === user.id && !out.sj.some(x => x.id === s.id)) out.sj.push(s); }); // autoSJ saat konfirmasi
     }
     if (Array.isArray(inc.orders)) out.orders = state.orders.map(o => { const u = inc.orders.find(x => x.id === o.id); if (!u) return o; const linked = state.dispatches.some(d => d.orderId === o.id && d.driverId === user.id); return linked ? Object.assign({}, o, { status: u.status }) : o; });
-    if (inc.positions && typeof inc.positions === 'object') { out.positions = Object.assign({}, state.positions); for (const k in inc.positions) if (mineSJ.has(k) || out.sj.some(s => s.id === k && s.driverId === user.id)) out.positions[k] = inc.positions[k]; }
+    if (inc.positions && typeof inc.positions === 'object') {
+      out.positions = Object.assign({}, state.positions);
+      for (const k in inc.positions) {
+        if (!(mineSJ.has(k) || out.sj.some(s => s.id === k && s.driverId === user.id))) continue;
+        const sj = out.sj.find(s => s.id === k);
+        const ld = sj && sj.dispatchId ? state.dispatches.find(d => d.id === sj.dispatchId) : null;
+        if (ld && !lockOkSrv(ld)) continue;
+        out.positions[k] = inc.positions[k];
+      }
+    }
   }
   // PIN tidak dikirim ke klien — pertahankan PIN tersimpan saat admin menyimpan users
   if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; return u; });
@@ -178,7 +208,9 @@ async function handleApi(req, res, url) {
     const no = (url.searchParams.get('no') || '').trim().toLowerCase();
     const s = state.sj.find(x => String(x.no).toLowerCase() === no && x.status !== 'batal');
     if (!s) return send(res, 404, { ok: false, error: 'Surat jalan tidak ditemukan' });
-    return send(res, 200, { ok: true, company: state.company.name, no: s.no, status: s.status, origin: s.origin, dest: s.dest, plate: s.plate, driverName: s.driverName || (state.users.find(u => u.id === s.driverId) || {}).name || '', custName: s.custName, date: s.date, positions: state.positions[s.id] || [] });
+    const d = s.dispatchId ? state.dispatches.find(x => x.id === s.dispatchId) : null;
+    const o = d ? state.orders.find(x => x.id === d.orderId) : null;
+    return send(res, 200, { ok: true, company: state.company.name, no: s.no, status: s.status, origin: s.origin, dest: s.dest, plate: s.plate, driverName: s.driverName || (state.users.find(u => u.id === s.driverId) || {}).name || '', custName: s.custName, date: s.date, positions: state.positions[s.id] || [], orderDate: (o && o.date) || s.date, orderRef: (o && o.ref) || '', dispatchWhen: (d && d.when) || s.date, confirmAt: (d && d.confirmAt) || null, tibaAt: s.tibaAt || null, doneAt: s.doneAt || null });
   }
 
   if (p === '/api/state' && req.method === 'GET') {
@@ -205,7 +237,7 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/state' && req.method === 'PUT') {
     const b = JSON.parse((await readBody(req)).toString() || '{}');
-    state = mergeState(b.state, user);
+    state = mergeState(b.state, user, req.headers['x-device-id'] || '');
     bump(clientIdOf(req));
     return send(res, 200, { ok: true, rev });
   }
@@ -345,6 +377,14 @@ function migrate() {
   persist();
 }
 
+/* ---------- migrasi v6: user Owner (lihat semua termasuk laporan, tanpa Pengaturan) ---------- */
+function migrate6() {
+  if (state.migrated_v6) return;
+  if (!state.users.some(u => u.id === 'u_owner')) state.users.push({ id: 'u_owner', name: 'Owner', role: 'owner', username: 'owner', pin: '7777', phone: '' });
+  state.migrated_v6 = true;
+  persist();
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -358,7 +398,7 @@ function migrate() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate();
+      migrate(); migrate6();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -369,7 +409,7 @@ function migrate() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate();
+    migrate(); migrate6();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
