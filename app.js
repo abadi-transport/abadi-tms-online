@@ -150,7 +150,9 @@
   const find = (arr, id) => S[arr].find(x => x.id === id);
   const custName = (id) => find('customers', id)?.name || '-';
   const vehPlate = (id) => find('vehicles', id)?.plate || '';
-  const destDatalist = () => `<datalist id="dl_dest">${(S.destinations || []).map(d => `<option value="${esc(d.name)}">`).join('')}</datalist>`;
+  const destDatalist = () => `<datalist id="dl_dest">${(S.destinations || []).map(d => `<option value="${esc(d.name)}">${d.price ? 'Ongkos ' + rp(d.price) : ''}</option>`).join('')}</datalist>`;
+  /* Ongkos standar per tujuan dari master Tujuan Pengiriman */
+  const destPrice = (name) => { const d = (S.destinations || []).find(x => String(x.name).trim().toLowerCase() === String(name || '').trim().toLowerCase()); return (d && Number(d.price)) || 0; };
   const sjInvoices = (sjId) => S.invoices.filter(i => (i.sjIds || []).includes(sjId));
   /* Nomor SI/Ref: dari SJ, atau otomatis dari pesanan tertaut bila Ref. PO SJ kosong */
   const sjRef = (s) => s.ref || (s.dispatchId ? find('orders', find('dispatches', s.dispatchId)?.orderId)?.ref : '') || '';
@@ -331,16 +333,16 @@
   /* ===================== PENUGASAN DRIVER ===================== */
   VIEWS.dispatch = () => `
     <div class="toolbar"><div class="spacer"></div><button class="btn btn-navy" id="addDisp">+ Buat Penugasan</button></div>
-    <div class="tbl-wrap"><table><thead><tr><th>No. Tugas</th><th>Pesanan</th><th>Driver</th><th>Armada</th><th>Status</th><th></th></tr></thead>
+    <div class="tbl-wrap"><table><thead><tr><th>No. Tugas</th><th>Pesanan</th><th>Tujuan</th><th>Driver</th><th>Armada</th><th>Status</th><th></th></tr></thead>
     <tbody>${S.dispatches.slice().reverse().map(d => `<tr>
-      <td><strong>${esc(d.no)}</strong></td><td>${esc(orderRef(d.orderId))}</td><td>${esc(find('users', d.driverId)?.name || d.driverName || '-')}${!d.driverId && d.driverName ? ' <span class="muted">(luar)</span>' : ''}</td>
+      <td><strong>${esc(d.no)}</strong></td><td>${esc(orderRef(d.orderId))}</td><td>${esc(find('orders', d.orderId)?.dest || '-')}</td><td>${esc(find('users', d.driverId)?.name || d.driverName || '-')}${!d.driverId && d.driverName ? ' <span class="muted">(luar)</span>' : ''}</td>
       <td>${esc(vehPlate(d.vehicleId))}</td><td>${badge(STATUS.disp, d.status)}${d.lockDevice ? ' <span class="badge b-wait" title="Terkunci di satu perangkat driver">🔒</span>' : ''}</td>
       <td><div class="row-actions">
         ${d.status === 'pending' ? `<button class="btn btn-sm btn-navy" data-sj="${d.id}">Buat Surat Jalan</button>` : ''}
         <button class="btn btn-sm" data-edit="${d.id}">Edit</button>
         ${d.lockDevice ? `<button class="btn btn-sm" data-unlock="${d.id}">🔓 Otorisasi Perangkat</button>` : ''}
         ${d.status !== 'selesai' && d.status !== 'batal' ? `<button class="btn btn-sm" data-cancel="${d.id}">Batalkan</button>` : ''}
-        <button class="btn btn-sm btn-danger" data-ddel="${d.id}">Hapus</button></div></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Belum ada penugasan</div></td></tr>'}</tbody></table></div>`;
+        <button class="btn btn-sm btn-danger" data-ddel="${d.id}">Hapus</button></div></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Belum ada penugasan</div></td></tr>'}</tbody></table></div>`;
   const orderRef = (id) => find('orders', id)?.ref || '-';
 
   VIEWS.dispatch_bind = () => {
@@ -387,7 +389,7 @@
     const norm = (x) => String(x || '').trim().toLowerCase();
     const route = S.routes.find(r => norm(r.origin) === norm(o.origin) && norm(r.dest) === norm(o.dest));
     const drv = find('users', d.driverId);
-    const s = { id: rid('sj'), no: DB.nextNo('sj', 'SJ-'), date: today(), customerId: o.customerId, custName: custName(o.customerId), ref: o.ref, origin: o.origin, dest: o.dest, cargo: (o.cargo || '') + (o.qty ? ' (' + o.qty + ')' : ''), plate: vehPlate(d.vehicleId) || vehPlate(drv?.vehicleId), driverId: d.driverId, driverName: drv?.name || d.driverName || '', driverPhone: drv?.phone || '', routeId: route?.id || '', ongkos: route?.price || 0, dispatchId: d.id, status: 'jalan' };
+    const s = { id: rid('sj'), no: DB.nextNo('sj', 'SJ-'), date: today(), customerId: o.customerId, custName: custName(o.customerId), ref: o.ref, origin: o.origin, dest: o.dest, cargo: (o.cargo || '') + (o.qty ? ' (' + o.qty + ')' : ''), plate: vehPlate(d.vehicleId) || vehPlate(drv?.vehicleId), driverId: d.driverId, driverName: drv?.name || d.driverName || '', driverPhone: drv?.phone || '', routeId: route?.id || '', ongkos: route?.price || destPrice(o.dest) || 0, dispatchId: d.id, status: 'jalan' };
     S.sj.push(s); return s;
   }
 
@@ -504,7 +506,7 @@
       <div class="field"><label>Nama Driver</label><input id="f_driver" value="${esc(find('users', s.driverId)?.name || s.driverName || (d ? (find('users', d.driverId)?.name || d.driverName || '') : ''))}"></div></div>
       <div class="grid g2"><div class="field"><label>No. HP Driver</label><input id="f_phone" value="${esc(s.driverPhone || find('users', s.driverId || d?.driverId)?.phone || '')}" placeholder="08xx-xxxx-xxxx"></div>
       <div class="field"><label>Rute</label><select id="f_route"><option value="">—</option>${S.routes.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div></div>
-      <div class="field"><label>Ongkos Kirim</label><input id="f_ongkos" type="number" value="${s.ongkos || ''}"></div>
+      <div class="field"><label>Ongkos Kirim (otomatis dari master tujuan / rute — tidak tampil di driver)</label><input id="f_ongkos" type="number" value="${s.ongkos || destPrice(s.dest || (o ? o.dest : '')) || ''}"></div>
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
       $('#f_drvsel').onchange = () => {
         const u = find('users', $('#f_drvsel').value); if (!u) return;
@@ -512,6 +514,7 @@
         if (u.vehicleId) $('#f_plate').value = vehPlate(u.vehicleId);
       };
       $('#f_route').onchange = () => { const r = find('routes', $('#f_route').value); if (r) $('#f_ongkos').value = r.price; };
+      $('#f_dest').addEventListener('change', () => { const p = destPrice($('#f_dest').value); if (p && !Number($('#f_ongkos').value)) $('#f_ongkos').value = p; });
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => {
         const drvSel = $('#f_drvsel').value;
@@ -1640,9 +1643,10 @@
         <div class="grid g2" style="margin-top:10px"><input id="v_plate" placeholder="Plat (DR 1234 AB)"><input id="v_type" placeholder="Jenis (CDE/Tronton)"></div>
         <button class="btn btn-sm btn-navy" id="vAdd" style="margin-top:8px">+ Tambah Armada</button></div>
       <div class="card"><div class="section-title">Tujuan Pengiriman (Master)</div>
-        ${(S.destinations || []).map(d => `<div class="list-item"><div>${esc(d.name)}</div><button class="btn btn-sm" data-tdel="${d.id}">Hapus</button></div>`).join('') || '<div class="muted">Belum ada. Tambahkan semua tujuan pengiriman agar bisa dipilih saat membuat Pesanan / Surat Jalan.</div>'}
-        <div class="grid g2" style="margin-top:10px"><input id="t_dest" placeholder="mis. Bima — Pelabuhan Sape"><button class="btn btn-sm btn-navy" id="tAdd">+ Tambah Tujuan</button></div>
-        <p class="muted" style="margin-top:8px">Tujuan ini muncul sebagai pilihan otomatis di kolom Tujuan pada Pesanan &amp; Surat Jalan (tetap bisa mengetik tujuan lain).</p></div>
+        ${(S.destinations || []).map(d => `<div class="list-item"><div><strong>${esc(d.name)}</strong>${d.price ? `<br><span class="muted">Ongkos standar: ${rp(d.price)}</span>` : ''}</div><div class="row-actions"><button class="btn btn-sm" data-tedit="${d.id}">Edit</button><button class="btn btn-sm" data-tdel="${d.id}">Hapus</button></div></div>`).join('') || '<div class="muted">Belum ada. Tambahkan tujuan pengiriman beserta ongkos standarnya.</div>'}
+        <div class="grid g2" style="margin-top:10px"><input id="t_dest" placeholder="mis. Bima — Pelabuhan Sape"><input id="t_price" type="number" placeholder="Ongkos standar (Rp)"></div>
+        <button class="btn btn-sm btn-navy" id="tAdd" style="margin-top:8px">+ Tambah Tujuan</button>
+        <p class="muted" style="margin-top:8px">Tujuan &amp; ongkos standar otomatis terisi di Surat Jalan, Penugasan Driver, dan Invoice saat tujuan dipilih. Ongkos tetap disembunyikan dari driver.</p></div>
       <div class="card"><div class="section-title">Pajak (PPh 23)</div>
         <div class="grid g2"><div class="field"><label>Tarif PPh 23 (%)</label><input id="t_pph" type="number" value="${(S.tax && S.tax.pph23Rate) || 2}"></div>
         <div class="field"><label>Tarif PPN/PKP (%)</label><input id="t_ppn" type="number" step="0.1" value="${(S.tax && S.tax.ppnRate) || 1.1}"></div></div>
@@ -1677,7 +1681,14 @@
     });
     $$('#view [data-perm]').forEach(b => b.onclick = () => permForm(find('users', b.dataset.perm)));
     $$('#view [data-dedit]').forEach(b => b.onclick = () => driverForm(find('users', b.dataset.dedit)));
-    $('#tAdd').onclick = () => { const n = $('#t_dest').value.trim(); if (!n) return toast('Isi nama tujuan', true); if ((S.destinations || []).some(d => d.name.toLowerCase() === n.toLowerCase())) return toast('Tujuan sudah ada', true); (S.destinations = S.destinations || []).push({ id: rid('dst'), name: n }); save(); go('settings'); toast('Tujuan ditambahkan'); };
+    $('#tAdd').onclick = () => { const n = $('#t_dest').value.trim(); if (!n) return toast('Isi nama tujuan', true); if ((S.destinations || []).some(d => d.name.toLowerCase() === n.toLowerCase())) return toast('Tujuan sudah ada', true); const pr = Number($('#t_price').value) || 0; (S.destinations = S.destinations || []).push({ id: rid('dst'), name: n, price: pr }); save(); go('settings'); toast(pr ? 'Tujuan + ongkos standar ditambahkan' : 'Tujuan ditambahkan — isi ongkos standar lewat Edit agar otomatis terisi di SJ/invoice'); };
+    $$('#view [data-tedit]').forEach(b => b.onclick = () => {
+      const d = find('destinations', b.dataset.tedit); if (!d) return;
+      modal('Edit Tujuan — ' + d.name, `<div class="field"><label>Nama Tujuan</label><input id="ed_name" value="${esc(d.name)}"></div><div class="field"><label>Ongkos Standar (Rp) — otomatis terisi di Surat Jalan &amp; Invoice</label><input id="ed_price" type="number" value="${d.price || 0}"></div><div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
+        $('#mCancel').onclick = closeModal;
+        $('#mSave').onclick = () => { const n = $('#ed_name').value.trim(); if (!n) return toast('Nama wajib', true); d.name = n; d.price = Number($('#ed_price').value) || 0; save(); closeModal(); go('settings'); toast('Tujuan disimpan — ongkos standar berlaku untuk SJ/invoice baru'); };
+      });
+    });
     $$('#view [data-tdel]').forEach(b => b.onclick = () => { if (confirm('Hapus tujuan ini dari master?')) { S.destinations = S.destinations.filter(d => d.id !== b.dataset.tdel); save(); go('settings'); } });
     $('#cAdd').onclick = () => customerForm();
     $$('#view [data-cdel]').forEach(b => b.onclick = () => { if (confirm('Hapus pelanggan?')) { S.customers = S.customers.filter(c => c.id !== b.dataset.cdel); save(); go('settings'); } });
