@@ -3,150 +3,284 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PT Abadi Transport Nusindo — Jasa Ekspedisi & Angkutan Barang Lombok NTB</title>
-<meta name="description" content="PT Abadi Transport Nusindo (ATN) — jasa ekspedisi dan angkutan barang dari Lombok Tengah, Nusa Tenggara Barat. Surat jalan resmi, dokumentasi muat-bongkar, dan lacak posisi armada secara online.">
+<title>PT Abadi Transport Nusindo — Jasa Ekspedisi Cepat, Aman dan Terpercaya | Lombok NTB Se-Indonesia</title>
+<meta name="description" content="PT Abadi Transport Nusindo (ATN) — jasa ekspedisi pengiriman barang, cargo, paket dan pindahan dari Lombok Tengah, NTB untuk seluruh Indonesia. Dijemput, dikirim, sampai tujuan.">
 <link rel="icon" type="image/jpeg" href="assets/logo-atn.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--orange:#F37226;--orange-d:#d85f16;--brown:#2a1a10;--brown2:#3a2418;--navy:#004282;--ink:#1c2733;--muted:#6b7686;--line:#e7e2dc;--bg:#f7f5f2;--white:#fff}
+:root{--navy:#0F2A4D;--navy2:#16386b;--orange:#FF7A00;--orange-d:#e56d00;--ink:#1D2733;--muted:#5f6b7a;--line:#e3e8ef;--bg:#F4F6F9;--white:#FFFFFF}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;color:var(--ink);background:var(--white);line-height:1.6}
+html,body{overflow-x:clip}
+body{font-family:'Poppins','Inter','Segoe UI',system-ui,Arial,sans-serif;color:var(--ink);background:var(--white);line-height:1.6;padding-bottom:90px}
 img{max-width:100%}
 a{color:var(--orange)}
-.wrap{max-width:1140px;margin:0 auto;padding:0 22px}
-.btn{display:inline-block;padding:13px 26px;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none;border:none;cursor:pointer;transition:.15s}
-.btn-orange{background:var(--orange);color:#fff;box-shadow:0 6px 18px rgba(243,114,38,.3)}
+.wrap{max-width:1160px;margin:0 auto;padding:0 22px}
+.btn{display:inline-block;padding:13px 26px;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none;border:none;cursor:pointer;transition:.15s;white-space:nowrap;font-family:inherit}
+.btn-orange{background:var(--orange);color:#fff}
 .btn-orange:hover{background:var(--orange-d)}
-.btn-line{background:transparent;color:var(--brown);border:2px solid var(--brown)}
-.btn-line:hover{background:var(--brown);color:#fff}
+.btn-outline{background:transparent;color:#fff;border:2px solid #fff}
+.btn-outline:hover{background:#fff;color:var(--navy)}
+/* topbar */
+.topbar{background:var(--navy);color:#cfd9e6;font-size:12.5px}
+.topbar .wrap{display:flex;align-items:center;gap:22px;padding-top:8px;padding-bottom:8px;flex-wrap:wrap}
+.topbar a{color:#cfd9e6;text-decoration:none}
+.topbar a:hover{color:#fff}
+.topbar .tb-right{margin-left:auto;display:flex;gap:22px;align-items:center}
+.topbar .ico{color:var(--orange);margin-right:5px}
 /* header */
-header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.97);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
 .nav{display:flex;align-items:center;gap:14px;padding:12px 0}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
-.brand img{width:54px;height:54px;object-fit:contain;border-radius:8px}
-.brand .t1{font-weight:800;color:var(--brown);font-size:17px;line-height:1.1;letter-spacing:.5px}
-.brand .t2{font-size:10.5px;color:var(--muted);letter-spacing:1.2px}
-.nav-links{display:flex;gap:24px;margin-left:auto;align-items:center}
-.nav-links a{text-decoration:none;color:var(--brown);font-size:14px;font-weight:600}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;min-width:0}
+.brand img{width:56px;height:56px;object-fit:contain;flex:none}
+.brand .t1{font-weight:800;color:var(--navy);font-size:20px;line-height:1.1;letter-spacing:.5px}
+.brand .t2{font-size:10px;color:var(--navy);font-weight:700;letter-spacing:1.1px}
+.brand .t3{font-size:9px;color:var(--orange);font-weight:700;letter-spacing:1.4px}
+.nav-links{display:flex;gap:22px;margin-left:auto;align-items:center}
+.nav-links a{text-decoration:none;color:var(--navy);font-size:13.5px;font-weight:600;white-space:nowrap}
 .nav-links a:hover{color:var(--orange)}
+.nav-links a.active{color:var(--orange);border-bottom:2px solid var(--orange);padding-bottom:3px}
+.nav-links .btn{padding:11px 22px}
+.burger{display:none;margin-left:auto;background:none;border:none;cursor:pointer;padding:8px}
+.burger span{display:block;width:24px;height:3px;background:var(--navy);border-radius:2px;margin:5px 0}
 /* hero */
-.hero{position:relative;overflow:hidden;background:var(--white);padding:64px 0 72px}
-.hero::before{content:"";position:absolute;top:-160px;right:-120px;width:520px;height:420px;background:var(--orange);transform:rotate(-18deg);border-radius:40px;opacity:.95}
-.hero::after{content:"";position:absolute;top:-120px;right:-40px;width:360px;height:300px;background:var(--brown);transform:rotate(-18deg);border-radius:36px}
-.hero .wrap{position:relative;z-index:2;display:grid;grid-template-columns:1.05fr .95fr;gap:46px;align-items:center}
-.hero-badge{display:inline-block;background:#fff3ea;color:var(--orange-d);border:1px solid #f8d4b8;padding:6px 16px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.6px;margin-bottom:18px}
-.hero h1{font-size:44px;line-height:1.12;font-weight:800;color:var(--brown);margin-bottom:18px}
-.hero h1 span{color:var(--orange)}
-.hero p.lead{color:var(--muted);font-size:16px;margin-bottom:26px;max-width:540px}
-.hero-cta{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:26px}
-.hero-chips{display:flex;gap:10px;flex-wrap:wrap}
-.hero-chips span{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:12.5px;font-weight:700;color:var(--brown);box-shadow:0 3px 10px rgba(42,26,16,.06);display:flex;align-items:center;gap:8px}
-.hero-chips span b{color:var(--orange);font-size:16px}
-.hero-visual{position:relative}
-.hero-photo{border-radius:20px;overflow:hidden;box-shadow:0 24px 60px rgba(42,26,16,.28);border:5px solid #fff}
-.hero-photo img{display:block;width:100%;height:380px;object-fit:cover}
-.track-panel{position:absolute;left:-26px;bottom:-26px;background:#fff;border-radius:16px;padding:20px;width:300px;box-shadow:0 18px 50px rgba(42,26,16,.3);border-top:4px solid var(--orange)}
-.track-panel h3{font-size:15px;color:var(--brown);display:flex;align-items:center;gap:8px;margin-bottom:4px}
-.track-panel .live{color:var(--orange);font-size:11px;font-weight:800}
-.track-panel p{font-size:12px;color:var(--muted);margin-bottom:12px}
+.hero{position:relative;color:#fff;overflow:hidden}
+.hero-bg{position:absolute;inset:0}
+.hero-bg img{width:100%;height:100%;object-fit:cover;object-position:center 62%;display:block}
+.hero-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(15,42,77,.78) 0%,rgba(15,42,77,.55) 45%,rgba(15,42,77,.45) 100%)}
+.hero .wrap{position:relative;z-index:2;padding-top:74px;padding-bottom:130px}
+.hero-pill{display:inline-block;background:var(--orange);color:#fff;padding:7px 18px;border-radius:8px;font-size:12px;font-weight:700;letter-spacing:.8px;margin-bottom:20px}
+.hero h1{font-size:46px;line-height:1.15;font-weight:800;max-width:640px;margin-bottom:16px;text-shadow:0 2px 14px rgba(15,42,77,.45)}
+.hero h1 .or{color:var(--orange)}
+.hero h1 .loc{font-size:30px;display:block;margin-top:8px;font-weight:700}
+.hero h1 .loc u{text-decoration-color:var(--orange);text-underline-offset:6px}
+.hero p.lead{color:#e8eef6;font-size:16px;margin-bottom:28px;max-width:560px;text-shadow:0 1px 8px rgba(15,42,77,.5)}
+.hero p.lead b{color:var(--orange)}
+.hero-cta{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:30px}
+.hero-badges{display:flex;gap:26px;flex-wrap:wrap;border-top:1px solid rgba(255,255,255,.25);padding-top:20px;max-width:640px}
+.hero-badges .hb{display:flex;gap:10px;align-items:center}
+.hero-badges .hb svg{flex:none}
+.hero-badges .hb b{display:block;font-size:13.5px;line-height:1.3}
+.hero-badges .hb small{color:#c3cfdd;font-size:11px}
+.hero-loc{margin-top:18px;font-size:12px;font-weight:700;letter-spacing:1.2px;color:#ffd9b3}
+/* ongkir card */
+.ongkir-wrap{position:relative;z-index:5;margin-top:-72px}
+.ongkir-card{background:#fff;border-radius:16px;box-shadow:0 18px 50px rgba(15,42,77,.16);padding:26px 28px;border:1px solid var(--line)}
+.ongkir-card h2{color:var(--navy);font-size:18px;font-weight:700;margin-bottom:16px}
+.ongkir-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:26px}
+.ongkir-form{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end}
+.field label{display:block;font-size:11.5px;font-weight:700;color:var(--navy);margin-bottom:5px;letter-spacing:.3px}
+.field select,.field input{width:100%;padding:12px 12px;border-radius:9px;border:1.5px solid var(--line);font-size:13.5px;font-family:inherit;color:var(--ink);background:#fff;min-width:0}
+.field select:focus,.field input:focus{outline:none;border-color:var(--orange)}
+.ongkir-note{font-size:12px;color:var(--muted);margin-top:12px}
+.track-side{border-left:1px solid var(--line);padding-left:26px}
+.track-side h3{color:var(--navy);font-size:14.5px;font-weight:700;margin-bottom:4px}
+.track-side p{font-size:12px;color:var(--muted);margin-bottom:10px}
 .track-form{display:flex;gap:8px}
-.track-form input{flex:1;padding:11px 12px;border-radius:9px;border:1.5px solid var(--line);font-size:13px;min-width:0}
+.track-form input{flex:1;padding:12px;border-radius:9px;border:1.5px solid var(--line);font-size:13px;font-family:inherit;min-width:0}
 .track-form input:focus{outline:none;border-color:var(--orange)}
-.track-form button{padding:11px 16px;font-size:13px}
+.track-form .btn{padding:12px 20px}
 /* sections */
-section{padding:66px 0}
+section{padding:64px 0}
 section.alt{background:var(--bg)}
-.sec-head{text-align:center;margin-bottom:42px}
-.sec-head .kicker{color:var(--orange);font-weight:800;font-size:13px;letter-spacing:1.6px;text-transform:uppercase}
-.sec-head h2{color:var(--brown);font-size:30px;font-weight:800;margin-top:6px}
-.sec-head p{color:var(--muted);max-width:660px;margin:10px auto 0;font-size:15px}
+.sec-head{text-align:center;margin-bottom:40px}
+.sec-head .kicker{color:var(--orange);font-weight:700;font-size:12.5px;letter-spacing:2px;text-transform:uppercase}
+.sec-head .kicker::before,.sec-head .kicker::after{content:"—";margin:0 8px;color:#ffb877}
+.sec-head h2{color:var(--navy);font-size:30px;font-weight:800;margin-top:6px}
+.sec-head p{color:var(--muted);max-width:640px;margin:10px auto 0;font-size:14.5px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
-.card{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:28px;box-shadow:0 4px 16px rgba(42,26,16,.05);transition:.15s}
-.card:hover{transform:translateY(-3px);box-shadow:0 12px 30px rgba(42,26,16,.1)}
-.card .ico{width:54px;height:54px;border-radius:14px;background:#fff3ea;display:flex;align-items:center;justify-content:center;font-size:26px;margin-bottom:16px}
-.card h3{color:var(--brown);font-size:17px;margin-bottom:8px}
-.card p{color:var(--muted);font-size:14px}
-/* steps */
-.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;counter-reset:step;margin-top:46px}
-.step{position:relative;background:var(--white);border:1px solid var(--line);border-radius:16px;padding:28px 22px 22px}
-.step::before{counter-increment:step;content:counter(step);position:absolute;top:-18px;left:22px;width:36px;height:36px;border-radius:50%;background:var(--orange);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 5px 14px rgba(243,114,38,.4)}
-.step h3{color:var(--brown);font-size:15px;margin:6px 0}
-.step p{color:var(--muted);font-size:13px}
-/* coverage */
-.cover{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
-.cover-list{display:flex;flex-wrap:wrap;gap:10px}
-.chip{background:var(--white);border:1px solid var(--line);border-radius:999px;padding:9px 20px;font-size:14px;font-weight:600;color:var(--brown)}
-.cover-note{background:#fff3ea;border:1px solid #f8d4b8;border-radius:16px;padding:24px;font-size:14px;color:#8a4b1d}
-/* contact */
+.svc{background:#fff;border:1px solid var(--line);border-radius:14px;padding:28px 22px;text-align:center;transition:.15s;display:flex;flex-direction:column}
+.svc:hover{transform:translateY(-3px);box-shadow:0 12px 30px rgba(15,42,77,.1)}
+.svc .ico{width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
+.svc .ico.navy{background:var(--navy)}
+.svc .ico.orange{background:var(--orange)}
+.svc h3{color:var(--navy);font-size:16px;margin-bottom:8px}
+.svc p{color:var(--muted);font-size:13.5px;flex:1}
+.svc .more{margin-top:14px;font-size:13px;font-weight:700;color:var(--orange);text-decoration:none}
+/* armada */
+.armada-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:26px;flex-wrap:wrap}
+.armada-head .kicker{color:var(--orange);font-weight:700;font-size:12.5px;letter-spacing:2px}
+.armada-head h2{color:var(--navy);font-size:30px;font-weight:800;margin-top:4px}
+.armada-head p{color:var(--muted);font-size:14px;margin-top:6px;max-width:560px}
+.fleet{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;transition:.15s}
+.fleet:hover{transform:translateY(-3px);box-shadow:0 12px 30px rgba(15,42,77,.1)}
+.fleet .ph{background:var(--bg);display:flex;align-items:center}
+.fleet .ph img{width:100%;height:auto;display:block}
+.fleet .cap{padding:16px 18px;background:var(--navy);margin-top:auto}
+.fleet .cap b{color:#fff;font-size:15px;display:block}
+.fleet .cap small{color:#ffb877;font-size:12px;font-weight:600}
+.armada-note{text-align:center;color:var(--muted);font-size:14px;margin-top:26px}
+/* tentang */
+.tentang-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:36px;align-items:start}
+.tentang-grid h2{color:var(--navy);font-size:28px;font-weight:800;margin-bottom:14px}
+.tentang-grid .txt p{color:var(--muted);font-size:14.5px;margin-bottom:14px}
+.chips{display:flex;flex-wrap:wrap;gap:9px;margin-top:8px}
+.chip{background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 18px;font-size:13px;font-weight:600;color:var(--navy)}
+.tentang-box{background:var(--navy);color:#dbe4ef;border-radius:14px;padding:26px;font-size:13.5px}
+.tentang-box b{color:#fff;display:block;margin-bottom:8px;font-size:15px}
+.tentang-box .or{color:var(--orange);font-weight:700}
+.tentang-box a.btn{margin-top:16px}
+/* kontak */
 .contact-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px}
 .contact-item{display:flex;gap:14px;margin-bottom:18px}
-.contact-item .ico{width:46px;height:46px;flex:none;border-radius:12px;background:#fff3ea;display:flex;align-items:center;justify-content:center;font-size:20px}
-.contact-item h4{color:var(--brown);font-size:14px}
-.contact-item p{color:var(--muted);font-size:14px}
-.map-box{border-radius:16px;overflow:hidden;border:1px solid var(--line);min-height:320px}
+.contact-item .ico{width:46px;height:46px;flex:none;border-radius:12px;background:#fff3e8;display:flex;align-items:center;justify-content:center}
+.contact-item h4{color:var(--navy);font-size:14px}
+.contact-item p{color:var(--muted);font-size:13.5px}
+.contact-item a{color:var(--orange);text-decoration:none;font-weight:600}
+.map-box{border-radius:14px;overflow:hidden;border:1px solid var(--line);min-height:320px}
 .map-box iframe{width:100%;height:100%;min-height:320px;border:0;display:block}
 /* footer */
-footer{background:var(--brown);color:#d8c9bd;padding:38px 0;font-size:13px}
-footer .wrap{display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap;align-items:center}
-footer strong{color:#fff}
-footer .tag{color:var(--orange);font-weight:700}
-.wa-float{position:fixed;right:20px;bottom:20px;z-index:60;background:#25d366;color:#fff;border-radius:999px;padding:14px 24px;font-weight:800;font-size:14px;text-decoration:none;box-shadow:0 8px 22px rgba(0,0,0,.28);display:flex;align-items:center;gap:8px}
-.wa-float:hover{background:#1eb857}
-@media(max-width:900px){
-.hero .wrap{grid-template-columns:1fr}
-.hero h1{font-size:32px}
-.hero::before,.hero::after{display:none}
-.grid3,.grid4,.steps{grid-template-columns:1fr 1fr}
-.cover,.contact-grid{grid-template-columns:1fr}
-.nav-links a:not(.btn){display:none}
-.track-panel{position:static;width:100%;margin-top:16px;left:0;bottom:0}
-.hero-photo img{height:280px}
+footer{background:var(--navy);color:#b9c6d6;font-size:13px;padding:44px 0 0}
+.foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.1fr;gap:30px;padding-bottom:30px}
+.foot-grid h4{color:#fff;font-size:14px;margin-bottom:12px}
+.foot-grid a{color:#b9c6d6;text-decoration:none;display:block;margin-bottom:7px}
+.foot-grid a:hover{color:var(--orange)}
+.foot-brand{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.foot-brand img{width:52px;height:52px;object-fit:contain;background:#fff;border-radius:8px;padding:3px}
+.foot-brand b{color:#fff;font-size:15px;line-height:1.3}
+.foot-help{background:var(--navy2);border-radius:12px;padding:18px}
+.foot-help .num{color:#fff;font-size:20px;font-weight:800;margin:4px 0}
+.foot-bottom{border-top:1px solid rgba(255,255,255,.14);padding:16px 0;font-size:12px}
+.foot-bottom .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.foot-bottom .tag{color:var(--orange);font-weight:600}
+/* wa float */
+.wa-float{position:fixed;right:18px;bottom:18px;z-index:60;background:#25d366;color:#fff;border-radius:999px;padding:13px 22px;font-weight:700;font-size:14px;text-decoration:none;box-shadow:0 8px 22px rgba(0,0,0,.28);display:flex;align-items:center;gap:9px;white-space:nowrap}
+.wa-float:hover{background:#1eb857;color:#fff}
+/* responsive */
+@media(max-width:1020px){
+.nav-links{gap:14px}
+.nav-links a{font-size:12.5px}
+.hero h1{font-size:38px}
+.ongkir-grid{grid-template-columns:1fr}
+.track-side{border-left:none;padding-left:0;border-top:1px solid var(--line);padding-top:18px}
+.grid4{grid-template-columns:1fr 1fr}
+.tentang-grid{grid-template-columns:1fr}
+.foot-grid{grid-template-columns:1fr 1fr}
 }
-@media(max-width:540px){.grid3,.grid4,.steps{grid-template-columns:1fr}.hero{padding:44px 0 54px}}
+@media(max-width:860px){
+.topbar .tb-right{display:none}
+.burger{display:block}
+.nav-links{display:none;position:absolute;top:100%;left:0;right:0;background:#fff;flex-direction:column;align-items:stretch;gap:0;border-bottom:1px solid var(--line);box-shadow:0 16px 30px rgba(15,42,77,.12);padding:8px 22px 16px}
+.nav-links.open{display:flex}
+.nav-links a{padding:12px 4px;border-bottom:1px solid var(--line);font-size:14px}
+.nav-links a.active{border-bottom:1px solid var(--line)}
+.nav-links .btn{margin-top:12px;text-align:center}
+.hero .wrap{padding-top:52px;padding-bottom:110px}
+.hero h1{font-size:30px}
+.hero h1 .loc{font-size:21px}
+.hero p.lead{font-size:14.5px}
+.hero-badges{gap:16px}
+.ongkir-form{grid-template-columns:1fr 1fr}
+.ongkir-form .field-btn{grid-column:1/-1}
+.ongkir-form .btn{width:100%}
+.grid3{grid-template-columns:1fr}
+.contact-grid{grid-template-columns:1fr}
+section{padding:48px 0}
+.sec-head h2,.armada-head h2{font-size:24px}
+}
+@media(max-width:560px){
+.brand img{width:44px;height:44px}
+.brand .t1{font-size:17px}
+.brand .t2{font-size:8.5px}
+.brand .t3{font-size:8px}
+.topbar{font-size:11px}
+.topbar .wrap{gap:12px}
+.grid4{grid-template-columns:1fr}
+.ongkir-form{grid-template-columns:1fr}
+.hero-cta .btn{flex:1;text-align:center}
+.foot-grid{grid-template-columns:1fr}
+.wa-float{padding:12px 18px;font-size:13px;right:12px;bottom:12px}
+.ongkir-card{padding:20px}
+}
 </style>
 </head>
 <body>
 
+<div class="topbar">
+  <div class="wrap">
+    <span><span class="ico">&#9742;</span><a href="tel:+6287862208609">0878-6220-8609</a></span>
+    <span><span class="ico">&#9993;</span><a href="mailto:cs@abaditransportnusindo.com">cs@abaditransportnusindo.com</a></span>
+    <div class="tb-right">
+      <span><span class="ico">&#9679;</span>Lombok Tengah, NTB - Indonesia</span>
+      <span><span class="ico">&#9201;</span>WhatsApp: Respon Cepat Setiap Hari</span>
+    </div>
+  </div>
+</div>
+
 <header>
   <div class="wrap nav">
     <a class="brand" href="#atas">
-      <img src="assets/logo-atn.jpg" alt="Logo ATN">
-      <span><span class="t1">ATN</span><br><span class="t2">ABADI TRANSPORT NUSINDO</span></span>
+      <img src="assets/logo-atn.jpg" alt="Logo ATN - Abadi Transport Nusindo">
+      <span><span class="t1">ATN</span><br><span class="t2">ABADI TRANSPORT NUSINDO</span><br><span class="t3">EKSPEDISI &amp; CARGO</span></span>
     </a>
-    <nav class="nav-links">
-      <a href="#atas">Beranda</a>
-      <a href="#layanan">Layanan</a>
-      <a href="#keunggulan">Keunggulan</a>
-      <a href="#jangkauan">Jangkauan</a>
-      <a href="profil.html">Tentang Kami</a>
+    <button class="burger" aria-label="Buka menu" onclick="document.getElementById('navLinks').classList.toggle('open')"><span></span><span></span><span></span></button>
+    <nav class="nav-links" id="navLinks">
+      <a href="#atas" class="active">Beranda</a>
+      <a href="#layanan">Layanan Ekspedisi</a>
+      <a href="#ongkir">Cek Ongkir</a>
+      <a href="#lacak">Lacak Kiriman</a>
+      <a href="#tentang">Tentang Kami</a>
       <a href="#kontak">Kontak</a>
-      <a class="btn btn-orange" href="#lacak">Lacak Sekarang</a>
+      <a class="btn btn-orange" href="#ongkir">Cek Ongkir</a>
     </nav>
   </div>
 </header>
 
 <div class="hero" id="atas">
+  <div class="hero-bg"><img src="assets/fleet-hero.jpg" alt="Armada truk ATN sedang muat barang di Lombok Tengah"></div>
   <div class="wrap">
-    <div>
-      <span class="hero-badge">LOMBOK TENGAH · NUSA TENGGARA BARAT</span>
-      <h1>Solusi Logistik <span>Terpercaya</span> di Seluruh Nusantara</h1>
-      <p class="lead">PT Abadi Transport Nusindo (ATN) melayani jasa ekspedisi dan angkutan barang dengan armada truk. Setiap pengiriman dilengkapi surat jalan resmi, dokumentasi foto saat muat &amp; bongkar, serta posisi armada yang bisa dilacak secara online.</p>
-      <div class="hero-cta">
-        <a class="btn btn-orange" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20mengirim%20barang.%20Mohon%20info%20ongkos%20dan%20jadwal." target="_blank" rel="noopener">Mulai Pengiriman</a>
-        <a class="btn btn-line" href="profil.html">Company Profile</a>
-      </div>
-      <div class="hero-chips">
-        <span><b>🚚</b> Armada Modern</span><span><b>📍</b> Tracking Real-Time</span><span><b>🗺️</b> Jaringan Nusantara</span><span><b>👥</b> Tim Profesional</span>
-      </div>
+    <span class="hero-pill">PT ABADI TRANSPORT NUSINDO</span>
+    <h1>Jasa Ekspedisi <span class="or">Cepat, Aman dan Terpercaya</span>
+      <span class="loc">Lombok NTB <u class="or">Se-Indonesia</u></span>
+    </h1>
+    <p class="lead">ATN melayani pengiriman barang, cargo, paket dan pindahan. Dari Lombok Tengah untuk seluruh Indonesia. <b>Dijemput, dikirim, sampai tujuan.</b></p>
+    <div class="hero-cta">
+      <a class="btn btn-orange" href="#ongkir">Cek Ongkir Sekarang &rarr;</a>
+      <a class="btn btn-outline" href="#lacak">Lacak Kiriman</a>
     </div>
-    <div class="hero-visual">
-      <div class="hero-photo"><img src="assets/hero-atn.jpg" alt="Armada & gudang PT Abadi Transport Nusindo"></div>
-      <div class="track-panel" id="lacak">
-        <h3>📍 Live Fleet Tracking <span class="live">● LIVE</span></h3>
-        <p>Masukkan nomor Surat Jalan (contoh: SJ-20261210-022) untuk melacak posisi armada secara real-time.</p>
+    <div class="hero-badges">
+      <div class="hb"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FF7A00" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/></svg><div><b>100% Aman</b><small>Barang Terjamin</small></div></div>
+      <div class="hb"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FF7A00" stroke-width="2"><rect x="1" y="6" width="14" height="10" rx="1"/><path d="M15 9h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><div><b>Se-Indonesia</b><small>Jaringan Luas</small></div></div>
+      <div class="hb"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FF7A00" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><div><b>Tepat Waktu</b><small>Pengiriman Cepat</small></div></div>
+      <div class="hb"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FF7A00" stroke-width="2"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="2" y="13" width="4" height="6" rx="2"/><rect x="18" y="13" width="4" height="6" rx="2"/><path d="M20 19a4 4 0 0 1-4 3h-3"/></svg><div><b>Respon Cepat</b><small>Customer Service</small></div></div>
+    </div>
+    <div class="hero-loc">&#9679; LOMBOK TENGAH &bull; NUSA TENGGARA BARAT</div>
+  </div>
+</div>
+
+<div class="wrap ongkir-wrap" id="ongkir">
+  <div class="ongkir-card">
+    <h2>Cek Ongkir &amp; Lacak Kiriman Sekarang</h2>
+    <div class="ongkir-grid">
+      <div>
+        <form class="ongkir-form" onsubmit="return cekTarif(event)">
+          <div class="field"><label>Kota Asal</label>
+            <select id="asal">
+              <option selected>Lombok Tengah</option>
+              <option>Mataram</option>
+              <option>Lombok Barat</option>
+              <option>Lombok Timur</option>
+              <option>Lombok Utara</option>
+              <option>Bima</option>
+              <option>Sumbawa</option>
+              <option>Denpasar</option>
+              <option>Lainnya</option>
+            </select>
+          </div>
+          <div class="field"><label>Kota Tujuan</label><input id="tujuan" type="text" placeholder="Contoh: Surabaya" required></div>
+          <div class="field"><label>Berat (kg)</label><input id="berat" type="number" min="1" step="any" placeholder="Masukkan berat" required></div>
+          <div class="field field-btn"><button class="btn btn-orange" type="submit">Cek Tarif</button></div>
+        </form>
+        <p class="ongkir-note">Tarif pasti dikonfirmasi tim kami via WhatsApp &mdash; disepakati di awal, tanpa biaya tersembunyi.</p>
+      </div>
+      <div class="track-side" id="lacak">
+        <h3>Lacak Kiriman</h3>
+        <p>Masukkan nomor Surat Jalan / resi (contoh: SJ-20261210-022) untuk melihat posisi armada.</p>
         <form class="track-form" onsubmit="return lacak(event)">
-          <input id="noSj" type="text" placeholder="No. Surat Jalan…" required>
+          <input id="noSj" type="text" placeholder="No. Resi / Surat Jalan&hellip;" required>
           <button class="btn btn-orange" type="submit">Lacak</button>
         </form>
       </div>
@@ -158,54 +292,82 @@ footer .tag{color:var(--orange);font-weight:700}
   <div class="wrap">
     <div class="sec-head">
       <div class="kicker">Layanan Kami</div>
-      <h2>Solusi Angkutan Barang untuk Usaha Anda</h2>
-      <p>Melayani pengiriman untuk toko, distributor, perusahaan, maupun perorangan — dari satu ritase hingga pengiriman rutin terjadwal.</p>
+      <h2>Layanan Ekspedisi</h2>
+      <p>Solusi pengiriman lengkap untuk kebutuhan bisnis dan pribadi Anda di seluruh Indonesia.</p>
     </div>
     <div class="grid4">
-      <div class="card"><div class="ico">🚚</div><h3>Angkutan Darat</h3><p>Pengiriman barang dengan armada truk dari Lombok Tengah ke berbagai tujuan. Muatan diangkut sesuai surat jalan dan ditangani driver berpengalaman.</p></div>
-      <div class="card"><div class="ico">📦</div><h3>Logistik &amp; Distribusi</h3><p>Pengiriman muatan grosir maupun retail untuk kebutuhan distribusi usaha — cocok untuk toko, depo, dan pemasok yang butuh pengiriman rutin.</p></div>
-      <div class="card"><div class="ico">🗺️</div><h3>Pengiriman Antar Pulau</h3><p>Layanan ekspedisi antar pulau dengan koordinasi armada &amp; jadwal — rute andalan Lombok – Bima – Denpasar dan tujuan lain sesuai kesepakatan.</p></div>
-      <div class="card"><div class="ico">🗓️</div><h3>Pengiriman Rutin / Kontrak</h3><p>Kerja sama pengiriman terjadwal dengan penagihan invoice yang rapi — nilai jasa, pajak, dan bukti pembayaran tercatat transparan.</p></div>
+      <div class="svc">
+        <div class="ico navy"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="1" y="6" width="14" height="10" rx="1"/><path d="M15 9h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></div>
+        <h3>Ekspedisi Darat</h3>
+        <p>Pengiriman antar kota &amp; antar pulau via darat. Lombok - Sumbawa - Bima - Bali.</p>
+        <a class="more" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20tanya%20ekspedisi%20darat." target="_blank" rel="noopener">Selengkapnya &rsaquo;</a>
+      </div>
+      <div class="svc">
+        <div class="ico orange"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 3v4"/><path d="M8 7h8l2 4H6l2-4z"/><rect x="4" y="11" width="16" height="9" rx="1"/><path d="M9 15h6"/></svg></div>
+        <h3>Ekspedisi Cargo &amp; Muatan Berat</h3>
+        <p>Kirim muatan besar, mesin, material, barang proyek 8 Ton, 10 Ton, 18 Ton.</p>
+        <a class="more" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20kirim%20cargo%20%2F%20muatan%20berat." target="_blank" rel="noopener">Selengkapnya &rsaquo;</a>
+      </div>
+      <div class="svc">
+        <div class="ico navy"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h6"/></svg></div>
+        <h3>Ekspedisi Paket &amp; Dokumen</h3>
+        <p>Pengiriman paket, dokumen, dan barang kecil cepat sampai.</p>
+        <a class="more" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20kirim%20paket%20%2F%20dokumen." target="_blank" rel="noopener">Selengkapnya &rsaquo;</a>
+      </div>
+      <div class="svc">
+        <div class="ico orange"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></div>
+        <h3>Jemput Barang Gratis</h3>
+        <p>Penjemputan di lokasi Anda area Lombok Tengah &amp; Mataram, tanpa biaya tambahan.</p>
+        <a class="more" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20mau%20barang%20dijemput%20(gratis%20area%20Lombok%20Tengah%20%26%20Mataram)." target="_blank" rel="noopener">Selengkapnya &rsaquo;</a>
+      </div>
     </div>
   </div>
 </section>
 
-<section class="alt" id="keunggulan">
+<section class="alt" id="armada">
   <div class="wrap">
-    <div class="sec-head">
-      <div class="kicker">Kenapa ATN</div>
-      <h2>Pengiriman yang Bisa Anda Pantau Sendiri</h2>
-      <p>Kami menjalankan setiap pengiriman dengan sistem pencatatan digital ASI (ATN System Informasi) — dari pesanan sampai bukti terkirim.</p>
-    </div>
-    <div class="grid4">
-      <div class="card"><div class="ico">🧾</div><h3>Surat Jalan Resmi</h3><p>Setiap kiriman punya nomor surat jalan &amp; referensi PO Anda, lengkap dengan QR verifikasi anti-pemalsuan.</p></div>
-      <div class="card"><div class="ico">📸</div><h3>Dokumentasi Muat &amp; Bongkar</h3><p>Driver memotret barang saat dimuat dan saat dibongkar di tujuan — bukti kondisi barang tersedia untuk Anda.</p></div>
-      <div class="card"><div class="ico">📍</div><h3>Lacak Posisi Armada</h3><p>Driver memperbarui posisi GPS di perjalanan. Anda cukup membuka link pelacakan dengan nomor surat jalan.</p></div>
-      <div class="card"><div class="ico">💳</div><h3>Penagihan Transparan</h3><p>Invoice resmi dengan rincian nilai jasa &amp; pajak, nomor rekening perusahaan, dan bukti pembayaran tercatat.</p></div>
-    </div>
-    <div class="steps">
-      <div class="step"><h3>Hubungi Kami</h3><p>Sampaikan jenis barang, asal &amp; tujuan via WhatsApp/telepon. Kami berikan penawaran ongkos.</p></div>
-      <div class="step"><h3>Penjadwalan &amp; Penugasan</h3><p>Pesanan dicatat dengan nomor PO/referensi Anda, driver &amp; armada ditugaskan.</p></div>
-      <div class="step"><h3>Muat &amp; Kirim</h3><p>Barang dimuat dengan dokumentasi foto, surat jalan diterbitkan, posisi armada bisa dilacak.</p></div>
-      <div class="step"><h3>Terkirim &amp; Ditagih</h3><p>Bongkar di tujuan terdokumentasi, invoice diterbitkan sesuai kesepakatan.</p></div>
-    </div>
-  </div>
-</section>
-
-<section id="jangkauan">
-  <div class="wrap">
-    <div class="sec-head">
-      <div class="kicker">Area Layanan</div>
-      <h2>Berbasis di Lombok Tengah, Melayani Sesuai Rute Pesanan</h2>
-    </div>
-    <div class="cover">
+    <div class="armada-head">
       <div>
-        <div class="cover-list">
+        <div class="kicker">&mdash; ARMADA KAMI</div>
+        <h2>Armada Kami</h2>
+        <p>Foto asli armada truk ATN &mdash; siap melayani pengiriman Anda dengan kondisi prima dan terawat.</p>
+      </div>
+      <a class="btn btn-orange" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20tanya%20ketersediaan%20armada%20untuk%20pengiriman." target="_blank" rel="noopener">Tanya Ketersediaan Armada</a>
+    </div>
+    <div class="grid3">
+      <div class="fleet">
+        <div class="ph"><img src="assets/fleet-gudang.jpg" alt="Armada Gudang ATN - truk kuning dan merah di Lombok" loading="lazy"></div>
+        <div class="cap"><b>Armada Gudang ATN</b><small>Lombok, NTB</small></div>
+      </div>
+      <div class="fleet">
+        <div class="ph"><img src="assets/fleet-cargo.jpg" alt="Armada Cargo ATN - truk tosca bak kuning muat barang" loading="lazy"></div>
+        <div class="cap"><b>Armada Cargo ATN</b><small>Lombok, NTB</small></div>
+      </div>
+      <div class="fleet">
+        <div class="ph"><img src="assets/fleet-parkir.jpg" alt="Armada Parkir ATN - truk kuning, hijau, merah di parkiran" loading="lazy"></div>
+        <div class="cap"><b>Armada Parkir ATN</b><small>Pool &amp; Gudang Lombok</small></div>
+      </div>
+    </div>
+    <p class="armada-note">Armada truk ATN siap melayani pengiriman Anda dengan kondisi prima dan terawat.</p>
+  </div>
+</section>
+
+<section id="tentang">
+  <div class="wrap">
+    <div class="tentang-grid">
+      <div class="txt">
+        <div class="kicker" style="color:var(--orange);font-weight:700;font-size:12.5px;letter-spacing:2px">&mdash; TENTANG KAMI</div>
+        <h2>Tentang ATN</h2>
+        <p>PT Abadi Transport Nusindo (ATN) adalah perusahaan jasa ekspedisi yang berpusat di Lombok Tengah, NTB. Kami fokus pada satu hal: mengantarkan barang Anda dengan cepat, aman, dan tepat waktu. Didukung armada sendiri dan driver berpengalaman yang hafal jalur Lombok - Sumbawa - Bima - Bali.</p>
+        <p>Setiap pengiriman dilengkapi surat jalan resmi, dokumentasi foto saat muat &amp; bongkar, serta posisi armada yang bisa dilacak secara online.</p>
+        <div class="chips">
           <span class="chip">Lombok Tengah</span><span class="chip">Mataram</span><span class="chip">Lombok Barat</span><span class="chip">Lombok Timur</span><span class="chip">Lombok Utara</span><span class="chip">Pulau Lombok</span><span class="chip">Nusa Tenggara Barat</span><span class="chip">Bima</span><span class="chip">Denpasar</span><span class="chip">Tujuan lain sesuai kesepakatan</span>
         </div>
       </div>
-      <div class="cover-note">
-        <strong>Butuh rute khusus?</strong> Sampaikan tujuan pengiriman Anda — kami konfirmasi ketersediaan armada dan ongkos untuk rute tersebut sebelum barang dimuat. Ongkos disepakati di awal, tanpa biaya tersembunyi.
+      <div class="tentang-box">
+        <b>Butuh rute khusus?</b>
+        Sampaikan tujuan pengiriman Anda &mdash; kami konfirmasi ketersediaan armada dan ongkos untuk rute tersebut sebelum barang dimuat. <span class="or">Ongkos disepakati di awal, tanpa biaya tersembunyi.</span><br>
+        <a class="btn btn-orange" href="profil.html">Lihat Company Profile &rarr;</a>
       </div>
     </div>
   </div>
@@ -219,10 +381,11 @@ footer .tag{color:var(--orange);font-weight:700}
     </div>
     <div class="contact-grid">
       <div>
-        <div class="contact-item"><div class="ico">📞</div><div><h4>Telepon / WhatsApp</h4><p><a href="https://wa.me/6281289011180" target="_blank" rel="noopener"><strong>0812-8901-1180</strong> (WhatsApp)</a> · <a href="tel:+6287862208609">0878-6220-8609</a> (Telepon)</p></div></div>
-        <div class="contact-item"><div class="ico">🏢</div><div><h4>Alamat Kantor</h4><p>Jl. Raya Mataram–Sikur, Dasan Makmur, Desa Aik Dareq, Kec. Batukliang, Kab. Lombok Tengah, Provinsi Nusa Tenggara Barat</p></div></div>
-        <div class="contact-item"><div class="ico">🌐</div><div><h4>Website</h4><p>www.abaditransportnusindo.com</p></div></div>
-        <div class="contact-item"><div class="ico">🕘</div><div><h4>Jam Layanan</h4><p>Hubungi kami kapan saja via WhatsApp — pesanan dan jadwal pengiriman dikonfirmasi oleh tim kami.</p></div></div>
+        <div class="contact-item"><div class="ico">&#128222;</div><div><h4>Telepon / WhatsApp</h4><p><a href="https://wa.me/6281289011180" target="_blank" rel="noopener"><strong>0812-8901-1180</strong> (WhatsApp)</a> &middot; <a href="tel:+6287862208609">0878-6220-8609</a> (Telepon)</p></div></div>
+        <div class="contact-item"><div class="ico">&#9993;</div><div><h4>Email</h4><p><a href="mailto:cs@abaditransportnusindo.com">cs@abaditransportnusindo.com</a></p></div></div>
+        <div class="contact-item"><div class="ico">&#127970;</div><div><h4>Alamat Kantor</h4><p>Jl. Raya Mataram&ndash;Sikur, Dasan Makmur, Desa Aik Dareq, Kec. Batukliang, Kab. Lombok Tengah, Provinsi Nusa Tenggara Barat</p></div></div>
+        <div class="contact-item"><div class="ico">&#127760;</div><div><h4>Website</h4><p>www.abaditransportnusindo.com</p></div></div>
+        <div class="contact-item"><div class="ico">&#128337;</div><div><h4>Jam Layanan</h4><p>Hubungi kami kapan saja via WhatsApp &mdash; pesanan dan jadwal pengiriman dikonfirmasi oleh tim kami.</p></div></div>
         <a class="btn btn-orange" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20mengirim%20barang." target="_blank" rel="noopener">Kirim Pesan Sekarang</a>
       </div>
       <div class="map-box">
@@ -234,16 +397,63 @@ footer .tag{color:var(--orange);font-weight:700}
 
 <footer>
   <div class="wrap">
-    <div><strong>PT ABADI TRANSPORT NUSINDO</strong><br>Jasa Ekspedisi &amp; Angkutan Barang — Batukliang, Lombok Tengah, NTB</div>
-    <div class="tag">Menghubungkan Nusantara, Menggerakkan Indonesia.</div>
-    <div>© <span id="thn"></span> PT Abadi Transport Nusindo · Sistem operasional: <strong>ASI (ATN System Informasi)</strong></div>
+    <div class="foot-grid">
+      <div>
+        <div class="foot-brand"><img src="assets/logo-atn.jpg" alt="Logo ATN"><b>PT Abadi Transport<br>Nusindo</b></div>
+        <p>Jasa Ekspedisi Cepat, Aman dan Terpercaya untuk Lombok, NTB dan Se-Indonesia.</p>
+      </div>
+      <div>
+        <h4>Navigasi</h4>
+        <a href="#atas">Beranda</a>
+        <a href="#layanan">Layanan Ekspedisi</a>
+        <a href="#ongkir">Cek Ongkir</a>
+        <a href="#lacak">Lacak Kiriman</a>
+        <a href="#tentang">Tentang Kami</a>
+        <a href="#kontak">Kontak</a>
+      </div>
+      <div>
+        <h4>Kontak</h4>
+        <a href="https://wa.me/6281289011180" target="_blank" rel="noopener">WhatsApp: 0812-8901-1180</a>
+        <a href="tel:+6287862208609">Telepon: 0878-6220-8609</a>
+        <a href="mailto:cs@abaditransportnusindo.com">cs@abaditransportnusindo.com</a>
+        <p style="margin-top:6px">Jl. Raya Mataram&ndash;Sikur, Aik Dareq, Batukliang, Lombok Tengah, NTB</p>
+      </div>
+      <div class="foot-help">
+        <h4 style="margin-bottom:4px">Butuh Bantuan?</h4>
+        <div class="num">0812-8901-1180</div>
+        <p>Hubungi Customer Service Kami</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot-bottom">
+    <div class="wrap">
+      <span>&copy; <span id="thn"></span> PT Abadi Transport Nusindo. www.abaditransportnusindo.com - Jasa Ekspedisi Lombok NTB Se-Indonesia</span>
+      <span class="tag">Cepat &nbsp;|&nbsp; Aman &nbsp;|&nbsp; Terpercaya</span>
+    </div>
   </div>
 </footer>
 
-<a class="wa-float" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20mengirim%20barang." target="_blank" rel="noopener">💬 WhatsApp</a>
+<a class="wa-float" href="https://wa.me/6281289011180?text=Halo%20ATN%2C%20saya%20ingin%20mengirim%20barang." target="_blank" rel="noopener">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 20zm4.5-5.9c-.2-.1-1.4-.7-1.7-.8-.2-.1-.4-.1-.5.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5 0a6.6 6.6 0 0 1-3.3-2.9c-.2-.4.2-.4.6-1.2.1-.2 0-.4 0-.5l-.8-1.8c-.2-.5-.4-.4-.5-.4h-.5c-.2 0-.4.1-.6.3-.2.2-.8.8-.8 2s.9 2.3 1 2.5c.1.2 1.7 2.7 4.2 3.8.6.3 1 .4 1.4.5.6.2 1.1.2 1.5.1.5-.1 1.4-.6 1.6-1.1.2-.6.2-1 .1-1.1l-.4-.2z"/></svg>
+  Chat WhatsApp
+</a>
 
 <script>
 document.getElementById('thn').textContent = new Date().getFullYear();
+function cekTarif(e){
+  e.preventDefault();
+  var asal = document.getElementById('asal').value;
+  var tujuan = document.getElementById('tujuan').value.trim();
+  var berat = document.getElementById('berat').value;
+  if(!tujuan || !berat) return false;
+  var msg = 'Halo ATN, saya ingin cek ongkir pengiriman barang.%0A' +
+    'Kota Asal: ' + encodeURIComponent(asal) + '%0A' +
+    'Kota Tujuan: ' + encodeURIComponent(tujuan) + '%0A' +
+    'Berat: ' + encodeURIComponent(berat) + ' kg%0A' +
+    'Mohon info tarif dan jadwalnya. Terima kasih.';
+  window.open('https://wa.me/6281289011180?text=' + msg, '_blank');
+  return false;
+}
 function lacak(e){
   e.preventDefault();
   var no = document.getElementById('noSj').value.trim();
@@ -251,6 +461,9 @@ function lacak(e){
   window.open('track.html?no=' + encodeURIComponent(no), '_blank');
   return false;
 }
+document.querySelectorAll('.nav-links a').forEach(function(a){
+  a.addEventListener('click', function(){ document.getElementById('navLinks').classList.remove('open'); });
+});
 </script>
 </body>
 </html>
