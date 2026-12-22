@@ -132,13 +132,19 @@
     $$('#nav .nav-item').forEach(n => n.onclick = () => go(n.dataset.v));
   }
 
-  /* ---------- router ---------- */
+  /* ---------- router ----------
+     Render halaman: SATU jalur (go), innerHTML mengganti total = halaman lama unmount penuh
+     sebelum halaman baru tampil (padanan key={pathname} di React). Tanpa animasi transisi. */
   const VIEWS = {};
   let CUR = 'dashboard';
+  let RENDERING = false;
   function go(v) {
+    if (RENDERING) return;
     if (USER && USER.active === false) { DB.logout(); return; }
     if (!canView(v)) { const first = navFor(USER)[0]; v = first ? first[0] : 'dashboard'; if (!canView(v)) { $('#view').innerHTML = '<div class="empty">Tidak ada akses. Hubungi Admin 1.</div>'; return; } }
     CUR = v;
+    RENDERING = true;
+    migrateRoutes();
     liveDestroy();
     $$('#nav .nav-item').forEach(n => n.classList.toggle('active', n.dataset.v === v));
     $('#pageTitle').textContent = (NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
@@ -146,7 +152,18 @@
     $('#view').innerHTML = VIEWS[v] ? VIEWS[v]() : '<div class="empty">Tidak tersedia</div>';
     if (VIEWS[v + '_bind']) VIEWS[v + '_bind']();
     enhanceView();
+    RENDERING = false;
     checkDriverNotify(); startAutoGPS();
+  }
+  /* Migrasi 1x: isi Asal/Tujuan rute ongkir yang kosong, lalu simpan ke server.
+     Tidak mengubah nominal ongkos. Setelah terisi, kondisi ini tidak memicu lagi. */
+  function migrateRoutes() {
+    let n = 0;
+    (S.routes || []).forEach(r => {
+      if (!r.origin || !String(r.origin).trim()) { r.origin = 'Lombok Tengah, NTB'; n++; }
+      if (!r.dest || !String(r.dest).trim()) { r.dest = String(r.name || '').replace(/\s*\(\s*(8|10|18)\s*ton\s*\)\s*/gi, '').trim(); n++; }
+    });
+    if (n) save();
   }
   $('#btnMenu').onclick = () => { const sb = $('.sidebar'); sb.classList.toggle('open'); if (sb.classList.contains('open')) makeScrim(); else closeScrim(); };
   const btnCollapse = $('#btnCollapse');
@@ -990,12 +1007,12 @@
     $$('#view [data-del]').forEach(b => b.onclick = () => { if (confirm('Hapus rute?')) { S.routes = S.routes.filter(r => r.id !== b.dataset.del); save(); go('routes'); } });
   };
   function routeForm(r = {}) { modal(!r.id ? 'Tambah Rute' : 'Edit Rute', `
-    <div class="field"><label>Nama Rute</label><input id="r_name" value="${esc(r.name)}"></div>
-    <div class="grid g2"><div class="field"><label>Asal</label><input id="r_origin" value="${esc(r.origin)}"></div><div class="field"><label>Tujuan</label><input id="r_dest" value="${esc(r.dest)}"></div></div>
+    <div class="field"><label>Nama Rute *</label><input id="r_name" value="${esc(r.name)}"></div>
+    <div class="grid g2"><div class="field"><label>Asal *</label><input id="r_origin" value="${esc(r.origin || 'Lombok Tengah, NTB')}"></div><div class="field"><label>Tujuan *</label><input id="r_dest" value="${esc(r.dest)}" placeholder="mis. DEPO MENGWI"></div></div>
     <div class="field"><label>Ongkos Standar</label><input id="r_price" type="number" value="${r.price || ''}"></div>
     <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
     $('#mCancel').onclick = closeModal;
-    $('#mSave').onclick = () => { const d = { id: r.id || rid('rt'), name: $('#r_name').value, origin: $('#r_origin').value, dest: $('#r_dest').value, price: Number($('#r_price').value) || 0 }; if (!d.name) return toast('Nama rute wajib', true); if (!r.id) S.routes.push(d); else S.routes[S.routes.findIndex(x => x.id === d.id)] = d; save(); closeModal(); go('routes'); };
+    $('#mSave').onclick = () => { const d = { id: r.id || rid('rt'), name: $('#r_name').value.trim(), origin: $('#r_origin').value.trim(), dest: $('#r_dest').value.trim(), price: Number($('#r_price').value) || 0 }; if (!d.name) return toast('Nama rute wajib diisi', true); if (!d.origin) return toast('Asal wajib diisi', true); if (!d.dest) return toast('Tujuan wajib diisi', true); if (!r.id) S.routes.push(d); else S.routes[S.routes.findIndex(x => x.id === d.id)] = d; save(); closeModal(); go('routes'); };
   }); }
 
   /* ===================== BIAYA OPERASIONAL ===================== */
@@ -1985,13 +2002,19 @@
     conn();
   }).catch(() => { toast('Gagal terhubung ke server — periksa internet', true); initLogin(); });
 
-  /* perubahan dari perangkat lain: segarkan tampilan otomatis (real-time) */
+  /* Perubahan dari perangkat lain: segarkan otomatis (real-time).
+     DIGABUNG (coalesce): banyak event beruntun dalam 150ms hanya memicu SATU render,
+     supaya tidak ada render ganda / layar numpuk saat pindah menu. */
+  let REMOTE_T = null;
   window.addEventListener('remote-update', () => {
     if (!USER) return;
     USER = S.users.find(u => u.id === S.session) || USER;
     if ($('#shell').classList.contains('hidden') || !$('#modal').classList.contains('hidden')) return;
     if (CUR === 'tracking' && TRACK_REFRESH) { TRACK_REFRESH(); return; }
-    go(CUR);
+    const ae = document.activeElement;
+    if (ae && ae.closest && ae.closest('#view') && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) return;
+    clearTimeout(REMOTE_T);
+    REMOTE_T = setTimeout(() => { REMOTE_T = null; go(CUR); }, 150);
   });
   window.addEventListener('sync-error', (e) => toast('Gagal menyimpan ke server: ' + e.detail, true));
 })();

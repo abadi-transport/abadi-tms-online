@@ -273,6 +273,9 @@ tr:hover td{background:#fafbfd}
 }
 
 /* ===== VERSI FINAL RINGKAS: dashboard KPI, card 3 baris, accordion, grid armada ===== */
+/* Perpindahan halaman INSTAN: tanpa animasi/transisi pada area konten */
+#view{animation:none!important;transition:none!important}
+.kpi,.quick-item,.rcard,.acc-ico{transition:none!important}
 body{overflow-x:hidden}
 .view{max-width:1280px;margin:0 auto;width:100%}
 .kgrid{display:grid;gap:12px;margin-top:14px}
