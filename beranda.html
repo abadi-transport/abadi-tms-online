@@ -195,9 +195,36 @@ section{padding:48px 0}
 .wa-float{padding:12px 18px;font-size:13px;right:12px;bottom:12px}
 .ongkir-card{padding:20px}
 }
+/* ===== Ucapan Natal & Tahun Baru — aktif 30 hari lalu otomatis hilang ===== */
+#xmasBanner{display:none;background:linear-gradient(90deg,#0A1F3A,#0F2A4D 40%,#16386b);color:#fff;text-align:center;font-size:12.5px;font-weight:600;padding:9px 14px;letter-spacing:.3px}
+#xmasBanner .xm-shine{background:linear-gradient(90deg,#ffb877,#ffffff,#FF7A00,#ffb877);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:xmShine 3s linear infinite;font-weight:700}
+@keyframes xmShine{to{background-position:200% center}}
+#xmasOverlay{display:none;position:fixed;inset:0;z-index:100;background:rgba(8,16,32,.78);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:20px}
+#xmasOverlay.show{display:flex}
+.xm-card{position:relative;width:100%;max-width:430px;background:linear-gradient(160deg,#16386b,#0F2A4D 55%,#0A1F3A);border:1px solid rgba(255,184,119,.4);border-radius:20px;padding:36px 30px 30px;text-align:center;color:#fff;box-shadow:0 30px 80px rgba(0,0,0,.5);overflow:hidden;animation:xmPop .5s ease}
+@keyframes xmPop{from{transform:scale(.85);opacity:0}to{transform:scale(1);opacity:1}}
+.xm-tree{margin:0 auto 14px;display:block;position:relative}
+.xm-star{animation:xmTwinkle 1.6s ease-in-out infinite}
+@keyframes xmTwinkle{0%,100%{opacity:1}50%{opacity:.3}}
+.xm-card h2{font-family:'Poppins','Inter',sans-serif;font-size:26px;font-weight:800;line-height:1.25;position:relative}
+.xm-card h2 .or{color:var(--orange)}
+.xm-card .xm-year{color:#ffb877;font-size:17px;font-weight:700;margin-top:4px;position:relative}
+.xm-card p{color:#cfd9e6;font-size:13.5px;margin:14px 0 6px;position:relative}
+.xm-card .xm-tag{color:#ffb877;font-size:12px;font-weight:700;letter-spacing:.5px;margin-bottom:14px;position:relative}
+.xm-road{position:relative;height:34px;margin:6px 0 16px;border-bottom:2px dashed rgba(255,255,255,.25)}
+.xm-truck{position:absolute;bottom:2px;left:-60px;animation:xmDrive 6s linear infinite}
+@keyframes xmDrive{from{left:-60px}to{left:100%}}
+.xm-close{background:var(--orange);color:#fff;border:none;border-radius:10px;padding:13px 26px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit;position:relative}
+.xm-close:hover{background:var(--orange-d)}
+.xm-snow{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.xm-flake{position:absolute;top:0;border-radius:50%;background:#fff;pointer-events:none}
+.hero-snow{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
+@media (prefers-reduced-motion: reduce){.xm-truck,.xm-star,#xmasBanner .xm-shine{animation:none}}
 </style>
 </head>
 <body>
+
+<div id="xmasBanner"><span class="xm-shine">Selamat Natal 2026 &amp; Tahun Baru 2027</span> — dari keluarga besar PT Abadi Transport Nusindo. Damai Natal, semangat baru!</div>
 
 <div class="topbar">
   <div class="wrap">
@@ -231,6 +258,7 @@ section{padding:48px 0}
 
 <div class="hero" id="atas">
   <div class="hero-bg"><img src="assets/fleet-hero.jpg" alt="Armada truk ATN sedang muat barang di Lombok Tengah"></div>
+  <div class="hero-snow" id="heroSnow"></div>
   <div class="wrap">
     <span class="hero-pill">PT ABADI TRANSPORT NUSINDO</span>
     <h1>Jasa Ekspedisi <span class="or">Cepat, Aman dan Terpercaya</span>
@@ -438,6 +466,26 @@ section{padding:48px 0}
   Chat WhatsApp
 </a>
 
+<div id="xmasOverlay" role="dialog" aria-label="Ucapan Natal dan Tahun Baru">
+  <div class="xm-card">
+    <div class="xm-snow" id="xmSnow"></div>
+    <svg class="xm-tree" width="72" height="84" viewBox="0 0 72 84" aria-hidden="true">
+      <polygon points="36,14 52,38 20,38" fill="#1a9d54"/>
+      <polygon points="36,26 58,56 14,56" fill="#15803d"/>
+      <polygon points="36,40 64,72 8,72" fill="#1a9d54"/>
+      <rect x="31" y="72" width="10" height="8" fill="#8a5a2b"/>
+      <circle class="xm-star" cx="36" cy="10" r="5" fill="#FF7A00"/>
+      <circle cx="28" cy="34" r="2.2" fill="#FF7A00"/><circle cx="44" cy="50" r="2.2" fill="#ffb877"/><circle cx="30" cy="62" r="2.2" fill="#ffffff"/><circle cx="48" cy="66" r="2.2" fill="#FF7A00"/>
+    </svg>
+    <h2>Selamat Natal <span class="or">2026</span></h2>
+    <div class="xm-year">dan Tahun Baru 2027</div>
+    <p>Keluarga besar PT Abadi Transport Nusindo mengucapkan damai Natal dan semangat baru di tahun 2027. Terima kasih atas kepercayaan Anda mempercayakan kiriman kepada kami.</p>
+    <div class="xm-tag">Dijemput, dikirim, sampai tujuan.</div>
+    <div class="xm-road"><svg class="xm-truck" width="52" height="30" viewBox="0 0 52 30" aria-hidden="true"><rect x="0" y="4" width="30" height="16" rx="2" fill="#FF7A00"/><path d="M30 8h10l8 6v6H30z" fill="#ffffff"/><circle cx="10" cy="24" r="4" fill="#0A1F3A"/><circle cx="40" cy="24" r="4" fill="#0A1F3A"/><text x="5" y="16" font-size="8" fill="#fff" font-weight="bold">ATN</text></svg></div>
+    <button class="xm-close" id="xmClose">Lanjut ke Website</button>
+  </div>
+</div>
+
 <script>
 document.getElementById('thn').textContent = new Date().getFullYear();
 function cekTarif(e){
@@ -464,6 +512,56 @@ function lacak(e){
 document.querySelectorAll('.nav-links a').forEach(function(a){
   a.addEventListener('click', function(){ document.getElementById('navLinks').classList.remove('open'); });
 });
+
+/* Ucapan Natal & Tahun Baru: aktif 30 hari (22 Des 2026 s/d 21 Jan 2027, WITA).
+   Setelah periode lewat, semua elemen ucapan dihapus — website kembali seperti semula. */
+(function(){
+  var start = new Date('2026-12-22T00:00:00+08:00').getTime();
+  var end = start + 30 * 24 * 60 * 60 * 1000;
+  var now = Date.now();
+  var banner = document.getElementById('xmasBanner');
+  var overlay = document.getElementById('xmasOverlay');
+  var heroSnow = document.getElementById('heroSnow');
+  if (now < start || now >= end) {
+    if (banner) banner.remove();
+    if (overlay) overlay.remove();
+    if (heroSnow) heroSnow.remove();
+    return;
+  }
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function snow(el, n){
+    if (!el || reduce || !el.animate) return;
+    var h = el.clientHeight || 600;
+    for (var i = 0; i < n; i++) {
+      var f = document.createElement('span'); f.className = 'xm-flake';
+      var s = 2 + Math.random() * 4;
+      f.style.width = f.style.height = s + 'px';
+      f.style.left = (Math.random() * 100) + '%';
+      f.style.opacity = (0.3 + Math.random() * 0.6).toFixed(2);
+      el.appendChild(f);
+      var dur = 6000 + Math.random() * 8000;
+      f.animate(
+        [{ transform: 'translateY(-12px) translateX(0px)' },
+         { transform: 'translateY(' + (h + 24) + 'px) translateX(' + Math.round(Math.random() * 60 - 30) + 'px)' }],
+        { duration: dur, iterations: Infinity, delay: -Math.random() * dur }
+      );
+    }
+  }
+  if (banner) banner.style.display = 'block';
+  snow(heroSnow, 26);
+  var seen = false;
+  try { seen = sessionStorage.getItem('atn_xmas_seen') === '1'; } catch(e){}
+  function closeOverlay(){
+    overlay.classList.remove('show');
+    try { sessionStorage.setItem('atn_xmas_seen', '1'); } catch(e){}
+  }
+  if (!seen && overlay) {
+    overlay.classList.add('show');
+    snow(document.getElementById('xmSnow'), 34);
+    document.getElementById('xmClose').onclick = closeOverlay;
+    overlay.addEventListener('click', function(e){ if (e.target === overlay) closeOverlay(); });
+  }
+})();
 </script>
 </body>
 </html>
