@@ -66,7 +66,7 @@ header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.97);backdro
 .hero-badges .hb small{color:#c3cfdd;font-size:11px}
 .hero-loc{margin-top:18px;font-size:12px;font-weight:700;letter-spacing:1.2px;color:#ffd9b3}
 /* ongkir card */
-.ongkir-wrap{position:relative;z-index:5;margin-top:-72px}
+.ongkir-wrap{position:relative;z-index:5;margin-top:-72px;margin-bottom:90px}
 .ongkir-card{background:#fff;border-radius:16px;box-shadow:0 18px 50px rgba(15,42,77,.16);padding:26px 28px;border:1px solid var(--line)}
 .ongkir-card h2{color:var(--navy);font-size:18px;font-weight:700;margin-bottom:16px}
 .ongkir-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:26px}
@@ -105,11 +105,11 @@ section.alt{background:var(--bg)}
 .armada-head .kicker{color:var(--orange);font-weight:700;font-size:12.5px;letter-spacing:2px}
 .armada-head h2{color:var(--navy);font-size:30px;font-weight:800;margin-top:4px}
 .armada-head p{color:var(--muted);font-size:14px;margin-top:6px;max-width:560px}
-.fleet{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;transition:.15s}
+.fleet{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;transition:.15s;max-height:320px}
 .fleet:hover{transform:translateY(-3px);box-shadow:0 12px 30px rgba(15,42,77,.1)}
-.fleet .ph{background:var(--bg);display:flex;align-items:center}
-.fleet .ph img{width:100%;height:auto;display:block}
-.fleet .cap{padding:16px 18px;background:var(--navy);margin-top:auto}
+.fleet .ph{background:var(--bg);height:248px;overflow:hidden}
+.fleet .ph img{width:100%;height:100%;object-fit:cover;object-position:center 72%;display:block}
+.fleet .cap{padding:12px 16px;background:var(--navy);margin-top:auto}
 .fleet .cap b{color:#fff;font-size:15px;display:block}
 .fleet .cap small{color:#ffb877;font-size:12px;font-weight:600}
 .armada-note{text-align:center;color:var(--muted);font-size:14px;margin-top:26px}
@@ -147,7 +147,7 @@ footer{background:var(--navy);color:#b9c6d6;font-size:13px;padding:44px 0 0}
 .foot-bottom .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .foot-bottom .tag{color:var(--orange);font-weight:600}
 /* wa float */
-.wa-float{position:fixed;right:18px;bottom:18px;z-index:60;background:#25d366;color:#fff;border-radius:999px;padding:13px 22px;font-weight:700;font-size:14px;text-decoration:none;box-shadow:0 8px 22px rgba(0,0,0,.28);display:flex;align-items:center;gap:9px;white-space:nowrap}
+.wa-float{position:fixed;right:16px;bottom:20px;z-index:60;background:#25d366;color:#fff;border-radius:999px;padding:13px 22px;font-weight:700;font-size:14px;text-decoration:none;box-shadow:0 8px 22px rgba(0,0,0,.28);display:flex;align-items:center;gap:9px;white-space:nowrap}
 .wa-float:hover{background:#1eb857;color:#fff}
 /* responsive */
 @media(max-width:1020px){
@@ -180,6 +180,16 @@ footer{background:var(--navy);color:#b9c6d6;font-size:13px;padding:44px 0 0}
 .contact-grid{grid-template-columns:1fr}
 section{padding:48px 0}
 .sec-head h2,.armada-head h2{font-size:24px}
+}
+.nav-scrim{position:fixed;inset:0;background:rgba(10,20,35,.5);z-index:49}
+@media(max-width:767px){
+.ongkir-grid{grid-template-columns:1fr}
+.ongkir-form{grid-template-columns:1fr}
+.ongkir-form .field-btn{grid-column:auto}
+.track-side{border-left:none;padding-left:0;border-top:1px solid var(--line);padding-top:18px}
+.hero-cta{flex-direction:column;margin-bottom:34px}
+.hero-cta .btn{width:100%;flex:none}
+.hero .wrap{padding-bottom:150px}
 }
 @media(max-width:560px){
 .brand img{width:44px;height:44px}
@@ -243,7 +253,7 @@ section{padding:48px 0}
       <img src="assets/logo-atn.jpg" alt="Logo ATN - Abadi Transport Nusindo">
       <span><span class="t1">ATN</span><br><span class="t2">ABADI TRANSPORT NUSINDO</span><br><span class="t3">EKSPEDISI &amp; CARGO</span></span>
     </a>
-    <button class="burger" aria-label="Buka menu" onclick="document.getElementById('navLinks').classList.toggle('open')"><span></span><span></span><span></span></button>
+    <button class="burger" aria-label="Buka menu" onclick="toggleMenu()"><span></span><span></span><span></span></button>
     <nav class="nav-links" id="navLinks">
       <a href="#atas" class="active">Beranda</a>
       <a href="#layanan">Layanan Ekspedisi</a>
@@ -509,8 +519,21 @@ function lacak(e){
   window.open('track.html?no=' + encodeURIComponent(no), '_blank');
   return false;
 }
+function toggleMenu(){
+  var nav = document.getElementById('navLinks');
+  var open = nav.classList.toggle('open');
+  var sc = document.querySelector('.nav-scrim');
+  if (open && !sc) {
+    sc = document.createElement('div'); sc.className = 'nav-scrim';
+    sc.onclick = function(){ toggleMenu(); };
+    document.body.appendChild(sc);
+  } else if (!open && sc) { sc.remove(); }
+}
 document.querySelectorAll('.nav-links a').forEach(function(a){
-  a.addEventListener('click', function(){ document.getElementById('navLinks').classList.remove('open'); });
+  a.addEventListener('click', function(){
+    document.getElementById('navLinks').classList.remove('open');
+    var sc = document.querySelector('.nav-scrim'); if (sc) sc.remove();
+  });
 });
 
 /* Ucapan Natal & Tahun Baru: aktif 30 hari (22 Des 2026 s/d 21 Jan 2027, WITA).
