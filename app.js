@@ -85,12 +85,17 @@
   /* ---------- nav & izin akses ---------- */
   const NAV_ADMIN = [
     ['dashboard', 'Dashboard', '📊'], ['orders', 'Pesanan', '📦'], ['dispatch', 'Penugasan Driver', '🧑‍✈️'],
-    ['sj', 'Surat Jalan', '🚚'], ['tracking', 'Tracking', '📍'], ['routes', 'Ongkos & Rute', '🛣️'],
+    ['sj', 'Surat Jalan', '🚚'], ['tracking', 'Tracking', '📍'], ['routes', 'Ongkir Ekspedisi', '🛣️'],
     ['expenses', 'Biaya Operasional', '💸'], ['expShort', 'Beban Jangka Pendek', '⏱️'], ['expLong', 'Beban Jangka Panjang', '📅'],
     ['invoices', 'Invoice & Penagihan', '🧾'], ['payments', 'Pembayaran Tagihan', '💰'], ['debts', 'Hutang & Pinjaman Bank', '🏦'],
     ['cash', 'Kas & Bank', '💵'], ['audit', 'Audit & Opname', '🔍'],
     ['stock', 'Stok & Persediaan', '📦'], ['assets', 'Inventaris & Aset', '🏢'],
-    ['reports', 'Laporan Keuangan', '📈'], ['settings', 'Pengaturan', '⚙️']
+    ['reports', 'Laporan Keuangan', '📈'], ['users', 'Pengguna & Akses', '👥'], ['settings', 'Pengaturan', '⚙️']
+  ];
+  const NAV_GROUPS = [
+    ['OPERASIONAL', ['dashboard', 'orders', 'dispatch', 'myjobs', 'sj', 'tracking', 'routes']],
+    ['KEUANGAN', ['expenses', 'expShort', 'expLong', 'invoices', 'payments', 'debts', 'cash']],
+    ['LAINNYA', ['audit', 'stock', 'assets', 'reports', 'users', 'settings']]
   ];
   const NAV_DRIVER = [
     ['dashboard', 'Beranda', '📊'], ['orders', 'Pesanan', '📦'], ['myjobs', 'Penugasan Saya', '🧑‍✈️'],
@@ -103,8 +108,8 @@
   function navFor(u) {
     if (u.role === 'driver') return NAV_DRIVER;
     if (u.role === 'admin') return NAV_ADMIN;
-    /* Owner: lihat semua (termasuk Laporan Keuangan & laba) TANPA Pengaturan */
-    if (u.role === 'owner') return NAV_ADMIN.filter(([id]) => id !== 'settings');
+    /* Owner: lihat semua (termasuk Laporan Keuangan & laba) TANPA Pengaturan & Pengguna */
+    if (u.role === 'owner') return NAV_ADMIN.filter(([id]) => id !== 'settings' && id !== 'users');
     const p = Array.isArray(u.perms) ? u.perms : [];
     /* Laporan Keuangan (Laba Rugi/Neraca) KHUSUS Admin 1 — tidak bisa diizinkan ke admin terbatas */
     return NAV_ADMIN.filter(([id]) => p.includes(id) && id !== 'reports');
@@ -112,7 +117,16 @@
   function canView(v) { return navFor(USER).some(n => n[0] === v); }
   function buildNav() {
     const items = navFor(USER);
-    $('#nav').innerHTML = items.map(([id, l, i]) => `<div class="nav-item" data-v="${id}"><span class="ico">${i}</span>${l}</div>`).join('');
+    const byId = {}; items.forEach(it => byId[it[0]] = it);
+    const used = new Set(); let html = '';
+    for (const [g, ids] of NAV_GROUPS) {
+      const gi = ids.filter(id => byId[id]);
+      if (!gi.length) continue;
+      html += `<div class="nav-group-title">${g}</div>` + gi.map(id => { const [i, l, ic] = byId[id]; used.add(id); return `<div class="nav-item" data-v="${i}"><span class="ico">${ic}</span><span class="nav-lbl">${l}</span></div>`; }).join('');
+    }
+    const rest = items.filter(([id]) => !used.has(id));
+    if (rest.length) html += rest.map(([i, l, ic]) => `<div class="nav-item" data-v="${i}"><span class="ico">${ic}</span><span class="nav-lbl">${l}</span></div>`).join('');
+    $('#nav').innerHTML = html;
     $$('#nav .nav-item').forEach(n => n.onclick = () => go(n.dataset.v));
   }
 
@@ -129,9 +143,12 @@
     $('.sidebar')?.classList.remove('open'); closeScrim();
     $('#view').innerHTML = VIEWS[v] ? VIEWS[v]() : '<div class="empty">Tidak tersedia</div>';
     if (VIEWS[v + '_bind']) VIEWS[v + '_bind']();
+    enhanceView();
     checkDriverNotify(); startAutoGPS();
   }
   $('#btnMenu').onclick = () => { const sb = $('.sidebar'); sb.classList.toggle('open'); if (sb.classList.contains('open')) makeScrim(); else closeScrim(); };
+  const btnCollapse = $('#btnCollapse');
+  if (btnCollapse) btnCollapse.onclick = () => { const sb = $('.sidebar'); sb.classList.toggle('collapsed'); btnCollapse.textContent = sb.classList.contains('collapsed') ? '»' : '«'; };
   function makeScrim() { if (!$('.scrim')) { const d = document.createElement('div'); d.className = 'scrim'; d.onclick = () => { $('.sidebar').classList.remove('open'); closeScrim(); }; $('.shell').appendChild(d); } }
   function closeScrim() { $('.scrim')?.remove(); }
   /* HP: geser kiri pada sidebar untuk menutup menu */
@@ -261,7 +278,7 @@
       ${firstActive ? `<div class="muted" style="margin-bottom:8px"><strong>${esc(firstActive.no)}</strong> · ${esc(firstActive.origin)} → ${esc(firstActive.dest)} ${badge(STATUS.sj, firstActive.status)}</div>${mapPos.length ? mapCanvas(mapPos) : '<div class="map-box"><div class="map-fallback">Menunggu posisi GPS driver…</div></div>'}` : '<div class="empty">Belum ada pengiriman aktif.</div>'}
     </div>`;
     return `<div class="dash-hero">
-      <div><div class="dh-greet">${greet}, ${firstName} 👋</div><div class="dh-sub">${isDriver() ? 'Pantau kiriman Anda hari ini.' : 'Pantau operasional & keuangan PT Abadi Transport Nusindo hari ini.'}</div></div>
+      <div><div class="dh-greet">Selamat Datang, ${firstName}</div><div class="dh-sub">${isDriver() ? 'Pantau kiriman Anda hari ini.' : 'Kelola Pengiriman Ekspedisi ATN'}</div></div>
       <div class="dh-bell">🔔</div>
     </div>
     <div class="dash-search"><input id="dashTrackNo" placeholder="Lacak No. Surat Jalan… (mis. SJ-20261221-058)"><button class="btn btn-orange" id="dashTrackBtn">🔎</button></div>
@@ -280,6 +297,7 @@
     const doTrack = () => { const no = ($('#dashTrackNo').value || '').trim(); go('tracking'); setTimeout(() => { const inp = $('#t_no'); if (inp && no) { inp.value = no; $('#t_find').click(); } }, 60); };
     const sb = $('#dashTrackBtn'); if (sb) sb.onclick = doTrack;
     const si = $('#dashTrackNo'); if (si) si.addEventListener('keydown', e => { if (e.key === 'Enter') doTrack(); });
+    VIEWS.sj_bind();
   };
 
   /* ===================== PESANAN ===================== */
@@ -483,7 +501,7 @@
       <td><strong>${esc(s.no)}</strong></td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td>
       <td>${esc(s.dest)}</td><td>${esc(s.plate)}</td><td>${esc(find('users', s.driverId)?.name || s.driverName || '-')}${s.driverPhone ? `<br><span class="muted">${esc(s.driverPhone)}</span>` : ''}</td>
       ${showOngkos ? `<td class="money">${rp(s.ongkos)}</td>` : ''}<td>${badge(STATUS.sj, s.status)}</td>
-      <td><div class="row-actions"><button class="btn btn-sm" data-view="${s.id}">Detail</button><button class="btn btn-sm btn-navy" data-print="${s.id}">Cetak Driver</button><button class="btn btn-sm" data-sjpdf="${s.id}">⬇ PDF Driver</button>${!isDriver() ? `<button class="btn btn-sm" data-printo="${s.id}">Cetak+Ongkos</button><button class="btn btn-sm" data-sjpdfo="${s.id}">⬇ PDF+Ongkos</button><button class="btn btn-sm" data-sjedit="${s.id}">Edit</button><button class="btn btn-sm btn-danger" data-sjdel="${s.id}">Hapus</button>` : ''}</div></td></tr>`).join('') || `<tr><td colspan="${showOngkos ? 9 : 8}"><div class="empty">Belum ada surat jalan</div></td></tr>`}</tbody></table></div>`;
+      <td class="td-actions"><div class="kebab"><button type="button" class="kebab-btn" aria-label="Menu aksi">⋯</button><div class="kebab-menu"><button class="btn btn-sm" data-view="${s.id}">Detail</button><button class="btn btn-sm" data-print="${s.id}">Cetak Driver</button><button class="btn btn-sm" data-sjpdf="${s.id}">⬇ PDF Driver</button>${!isDriver() ? `<button class="btn btn-sm" data-printo="${s.id}">Cetak+Ongkos</button><button class="btn btn-sm" data-sjpdfo="${s.id}">⬇ PDF+Ongkos</button><button class="btn btn-sm" data-sjedit="${s.id}">Edit</button><button class="btn btn-sm btn-danger" data-sjdel="${s.id}">Hapus</button>` : ''}</div></div></td></tr>`).join('') || `<tr><td colspan="${showOngkos ? 9 : 8}"><div class="empty">Belum ada surat jalan</div></td></tr>`}</tbody></table></div>`;
   }
   VIEWS.sj = () => {
     const list = isDriver() ? S.sj.filter(s => s.driverId === USER.id) : S.sj;
@@ -745,12 +763,12 @@
 
   VIEWS.tracking = () => `
     <div class="card"><div class="section-title">Lacak Pengiriman</div>
-      <div class="grid g2"><div class="field"><label>Masukkan No. Surat Jalan</label><input id="t_no" placeholder="SJ-..."></div>
-      <div class="field" style="display:flex;align-items:flex-end"><button class="btn btn-navy" id="t_find">Cari</button></div></div>
+      <div class="lacak-row"><input id="t_no" placeholder="Masukkan No. Surat Jalan (SJ-…)"><button class="btn btn-orange" id="t_find">Cari</button></div>
       <div id="t_result"></div></div>
-    <div class="card" style="margin-top:14px"><div class="section-title">Peta Armada Aktif <span class="pill">🛰 Satelit · ● Live</span></div>
+    <div class="card" style="margin-top:14px"><div class="section-title">Peta Armada Aktif <span class="pill">● Live</span></div>
       <select id="t_pick" style="max-width:300px;margin-bottom:10px"><option value="">Pilih surat jalan…</option>${S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').map(s => `<option value="${s.id}">${esc(s.no)} — ${esc(s.custName)}</option>`).join('')}</select>
-      <div id="t_map" class="map-box" style="height:440px"></div>
+      <div class="map-pills"><button type="button" class="pill-btn active" id="pillSat">🛰 Satelit</button><button type="button" class="pill-btn" id="pillStreet">🗺 Peta Jalan</button></div>
+      <div id="t_map" class="map-box" style="height:380px"></div>
       <div id="liveInfo" class="muted" style="margin-top:8px"></div></div>`;
   VIEWS.tracking_bind = () => {
     const shareBtn = (id, no) => `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-navy" data-washare="${id}">💬 Bagikan Posisi ke Pelanggan (WA)</button><a class="btn" href="track.html?no=${encodeURIComponent(no)}" target="_blank" rel="noopener">📍 Buka Halaman Lacak ↗</a></div>`;
@@ -759,7 +777,12 @@
     const show = (id) => { searchId = id; const s = find('sj', id); const pos = S.positions[id] || [];
       $('#t_result').innerHTML = `<div style="margin-top:12px">${badge(STATUS.sj, s.status)} <strong>${esc(s.custName)}</strong> ${esc(s.origin)}→${esc(s.dest)}${pos.length ? `<br><span class="muted">Posisi terakhir: ${esc(pos.slice(-1)[0].note || '')} (${new Date(pos.slice(-1)[0].ts).toLocaleString('id-ID')}) · ${pos.length} titik</span>` : ''}</div>${timelineHtml(s)}${pos.length ? mapCanvas(pos) : '<p class="muted" style="margin-top:10px">Belum ada data posisi.</p>'}${shareBtn(id, s.no)}`; bindShare(); };
     $('#t_find').onclick = () => { const no = $('#t_no').value.trim(); const s = S.sj.find(x => x.no.toLowerCase() === no.toLowerCase()); if (!s) return toast('Surat jalan tidak ditemukan', true); show(s.id); };
-    const pick = (id) => { if (!id) { liveDestroy(); $('#t_map').innerHTML = ''; $('#liveInfo').innerHTML = ''; return; } $('#t_map').innerHTML = '<div id="liveMapEl" class="map-leaflet" style="height:100%"></div>'; liveInit($('#liveMapEl'), id); };
+    const setLayer = (kind) => { TRACK_LAYER = kind; if (!LIVE || !LIVE.map || !LIVE.map.__base) return; const b = LIVE.map.__base;
+      if (kind === 'sat') { LIVE.map.removeLayer(b.street); b.sat.addTo(LIVE.map); } else { LIVE.map.removeLayer(b.sat); b.street.addTo(LIVE.map); }
+      $('#pillSat').classList.toggle('active', kind === 'sat'); $('#pillStreet').classList.toggle('active', kind === 'street'); };
+    $('#pillSat').onclick = () => setLayer('sat');
+    $('#pillStreet').onclick = () => setLayer('street');
+    const pick = (id) => { if (!id) { liveDestroy(); $('#t_map').innerHTML = ''; $('#liveInfo').innerHTML = ''; return; } $('#t_map').innerHTML = '<div id="liveMapEl" class="map-leaflet" style="height:100%"></div>'; liveInit($('#liveMapEl'), id); setLayer(TRACK_LAYER); };
     $('#t_pick').onchange = () => pick($('#t_pick').value);
     /* Peta otomatis: langsung tampilkan armada aktif pertama tanpa perlu memilih */
     const firstActive = S.sj.find(s => s.status !== 'selesai' && s.status !== 'batal');
@@ -779,7 +802,7 @@
     const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' });
     const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri — Maxar, Earthstar Geographics' });
     sat.addTo(map);
-    L.control.layers({ '🛰 Satelit': sat, '🗺 Peta Jalan': street }, null, { position: 'topright', collapsed: false }).addTo(map);
+    map.__base = { sat, street };
   }
   /* Peta jelas Leaflet (online); fallback canvas saat offline */
   function drawLeaflet(el, pts) {
@@ -797,7 +820,7 @@
   }
 
   /* ---- Peta LIVE armada (ala Gojek): truk bergerak halus mengikuti GPS, default satelit ---- */
-  let LIVE = null, liveTimer = null, TRACK_REFRESH = null;
+  let LIVE = null, liveTimer = null, TRACK_REFRESH = null, TRACK_LAYER = 'sat';
   function liveInit(el, sjId) {
     liveDestroy();
     if (!window.L || !navigator.onLine) { el.innerHTML = '<div class="map-fallback">Peta live membutuhkan internet.</div>'; return; }
@@ -969,7 +992,7 @@
   const EXP_CATS = ['BBM', 'Gaji Driver', 'Perawatan/Service', 'Bayar Tol', 'Retribusi/Parkir', 'Administrasi', 'Asuransi', 'Sewa/Kontrak', 'Perizinan/Legal', 'Pajak', 'Bunga Pinjaman', 'Penyusutan', 'Lainnya'];
   function expForm(e = {}, defJenis = 'pendek') {
     const linked = S.cashTx.find(t => t.src === 'expense' && t.refId === e.id);
-    modal(e.id ? 'Edit Biaya' : 'Input Biaya Operasional', `
+    modal(e.id ? 'Edit Biaya' : 'Input Biaya Operasional Ekspedisi', `
     <div class="grid g2"><div class="field"><label>Tanggal</label><input id="e_date" type="date" value="${e.date || today()}"></div>
     <div class="field"><label>Kategori</label><select id="e_cat">${EXP_CATS.map(c => `<option ${c === e.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
     <div class="field"><label>Jenis Beban</label><select id="e_jenis"><option value="pendek" ${(e.jenis || defJenis) !== 'panjang' ? 'selected' : ''}>Jangka Pendek (rutin/bulanan)</option><option value="panjang" ${(e.jenis || defJenis) === 'panjang' ? 'selected' : ''}>Jangka Panjang (tahunan/multi-tahun)</option></select></div>
@@ -1637,23 +1660,45 @@
   }
 
   /* ===================== PENGATURAN ===================== */
-  VIEWS.settings = () => `
-    <div class="grid g2">
-      <div class="card"><div class="section-title">Data Perusahaan</div>
-        <div class="field"><label>Nama</label><input id="c_name" value="${esc(S.company.name)}"></div>
-        <div class="field"><label>NPWP</label><input id="c_npwp" value="${esc(S.company.npwp)}"></div>
-        <div class="field"><label>Alamat</label><textarea id="c_addr" rows="2">${esc(S.company.address)}</textarea></div>
-        <div class="grid g2"><div class="field"><label>Telepon</label><input id="c_phone" value="${esc(S.company.phone)}"></div>
-        <div class="field"><label>Website</label><input id="c_web" value="${esc(S.company.website)}"></div></div>
-        <button class="btn btn-navy btn-sm" id="saveCo">Simpan Perusahaan</button></div>
-      ${isAdmin() ? `<div class="card"><div class="section-title">Pengguna &amp; Hak Akses</div>
+  /* Halaman Pengguna & Akses (dipakai juga di Pengaturan) — khusus Admin 1 */
+  function usersCard() {
+    return `<div class="card"><div class="section-title">Pengguna &amp; Hak Akses</div>
         ${S.users.map(u => `<div class="list-item"><div><strong>${esc(u.name)}</strong> <span class="badge ${u.role === 'admin' || u.role === 'owner' ? 'b-prog' : u.role === 'staff' ? 'b-wait' : 'b-done'}">${roleLabel(u.role)}</span>${u.active === false ? ' <span class="badge b-cancel">NONAKTIF</span>' : ''}${u.role === 'staff' ? `<br><span class="muted">${(u.perms || []).length} modul diizinkan</span>` : ''}${u.role === 'driver' ? `<br><span class="muted">HP: ${esc(u.phone || '-')} · Plat: ${esc(vehPlate(u.vehicleId) || '-')}</span>` : ''}</div>
           <div class="row-actions">${u.role === 'driver' ? `<button class="btn btn-sm" data-dedit="${u.id}">Edit Data</button>` : ''}${u.role === 'staff' ? `<button class="btn btn-sm" data-perm="${u.id}">Atur Izin</button>` : ''}${u.id !== USER.id && u.role !== 'admin' ? `<button class="btn btn-sm ${u.active === false ? 'btn-navy' : 'btn-orange'}" data-utoggle="${u.id}">${u.active === false ? '✅ Aktifkan' : '⛔ Nonaktifkan'}</button><button class="btn btn-sm btn-danger" data-udel="${u.id}">Hapus</button>` : ''}</div></div>`).join('')}
         <div class="grid g2" style="margin-top:10px"><input id="u_name" placeholder="Nama pengguna"><input id="u_pin" placeholder="PIN" maxlength="6"></div>
         <div class="field" style="margin-top:8px"><label>No. HP (khusus driver — otomatis tersinkron ke Surat Jalan)</label><input id="u_phone" placeholder="08xx-xxxx-xxxx"></div>
         <div class="field" style="margin-top:8px"><label>Peran baru</label><select id="u_role"><option value="staff">Admin Terbatas (izin diatur)</option><option value="owner">Owner (Pemilik — lihat semua termasuk laporan, tanpa Pengaturan)</option><option value="driver">Driver</option></select></div>
         <button class="btn btn-sm btn-navy" id="uAdd" style="margin-top:8px">+ Tambah Pengguna</button>
-        <p class="muted" style="margin-top:8px">Admin 1 membuat &amp; mengatur izin Admin 2. Pembatasan ini di level aplikasi/perangkat (bukan keamanan server).</p></div>` : ''}
+        <p class="muted" style="margin-top:8px">Admin 1 membuat &amp; mengatur izin Admin 2. Pembatasan ini di level aplikasi/perangkat (bukan keamanan server).</p></div>`;
+  }
+  function bindUsers() {
+    if (!$('#uAdd')) return;
+    $('#uAdd').onclick = () => { const n = $('#u_name').value.trim(); if (!n) return toast('Nama wajib diisi', true); const role = $('#u_role').value; const u = { id: rid('u'), name: n, role, username: n.toLowerCase().replace(/\s/g, ''), pin: $('#u_pin').value || '0000', phone: $('#u_phone').value.trim() }; if (role === 'staff') u.perms = ['dashboard', 'orders', 'invoices']; S.users.push(u); save(); go(CUR); toast(role === 'staff' ? 'Admin Terbatas ditambahkan — atur izinnya' : role === 'owner' ? 'Owner ditambahkan — akses penuh kecuali Pengaturan' : 'Driver ditambahkan'); };
+    $$('#view [data-udel]').forEach(b => b.onclick = () => { if (confirm('Hapus pengguna?')) { S.users = S.users.filter(u => u.id !== b.dataset.udel); save(); go(CUR); } });
+    $$('#view [data-utoggle]').forEach(b => b.onclick = () => {
+      const u = find('users', b.dataset.utoggle); if (!u) return;
+      const off = u.active !== false;
+      if (off && !confirm('Nonaktifkan akun ' + u.name + '? Akun tidak bisa login sampai diaktifkan kembali.')) return;
+      u.active = off ? false : true; save(); go(CUR);
+      toast(off ? 'Akun ' + u.name + ' dinonaktifkan' : 'Akun ' + u.name + ' diaktifkan kembali');
+    });
+    $$('#view [data-perm]').forEach(b => b.onclick = () => permForm(find('users', b.dataset.perm)));
+    $$('#view [data-dedit]').forEach(b => b.onclick = () => driverForm(find('users', b.dataset.dedit)));
+  }
+  VIEWS.users = () => isAdmin() ? usersCard() : '<div class="empty">Halaman ini khusus Admin 1.</div>';
+  VIEWS.users_bind = () => { if (isAdmin()) bindUsers(); };
+
+  VIEWS.settings = () => `
+    <div class="grid g2">
+      <div class="card"><div class="section-title">Data Perusahaan</div>
+        <p class="muted" style="margin-bottom:10px">PT Abadi Transport Nusindo (ATN) - Jasa Ekspedisi Lombok - NTB - Se-Indonesia. Kirim Barang, Cargo, Paket. Dijemput, Dikirim, Sampai Tujuan.</p>
+        <div class="field"><label>Nama</label><input id="c_name" value="${esc(S.company.name)}"></div>
+        <div class="field"><label>NPWP</label><input id="c_npwp" value="${esc(S.company.npwp)}"></div>
+        <div class="field"><label>Alamat</label><textarea id="c_addr" rows="2">${esc(S.company.address)}</textarea></div>
+        <div class="grid g2"><div class="field"><label>Telepon</label><input id="c_phone" value="${esc(S.company.phone)}"></div>
+        <div class="field"><label>Website</label><input id="c_web" value="${esc(S.company.website)}"></div></div>
+        <button class="btn btn-navy btn-sm" id="saveCo">Simpan Perusahaan</button></div>
+      ${isAdmin() ? usersCard() : ''}
       <div class="card"><div class="section-title">Pelanggan</div>
         ${S.customers.map(c => `<div class="list-item"><div>${esc(c.name)}<br><span class="muted">${esc(c.phone || '')}</span></div><button class="btn btn-sm" data-cdel="${c.id}">Hapus</button></div>`).join('') || '<div class="muted">Belum ada.</div>'}
         <button class="btn btn-sm btn-navy" id="cAdd" style="margin-top:8px">+ Tambah Pelanggan</button></div>
@@ -1684,22 +1729,13 @@
       <div class="row-actions"><button class="btn btn-sm" id="expJson">⬇ Export Data (JSON)</button>
       <button class="btn btn-sm" id="impJson">⬆ Import Data</button><input type="file" id="impFile" accept="application/json" class="hidden">
       <button class="btn btn-sm btn-navy" id="installBtn">📲 Install Aplikasi</button></div>
-      <p class="muted" style="margin-top:10px">Cara sinkron antar perangkat: di perangkat sumber <em>Export</em> → kirim file JSON → di perangkat tujuan <em>Import</em>. Import menimpa data perangkat tujuan. Aplikasi dapat di-install dari menu browser (Tambah ke Layar Utama / Install).</p></div>`;
+      <p class="muted" style="margin-top:10px">Cara sinkron antar perangkat: di perangkat sumber <em>Export</em> → kirim file JSON → di perangkat tujuan <em>Import</em>. Import menimpa data perangkat tujuan. Aplikasi dapat di-install dari menu browser (Tambah ke Layar Utama / Install).</p></div>
+    <div class="asi-footer">Created by ATN System Informasi (ASI) - Jasa Ekspedisi</div>`;
   VIEWS.settings_bind = () => {
     $('#saveCo').onclick = () => { S.company = { name: $('#c_name').value, npwp: $('#c_npwp').value, address: $('#c_addr').value, phone: $('#c_phone').value, website: $('#c_web').value }; save(); toast('Perusahaan disimpan'); };
     $('#saveTax').onclick = () => { S.tax = { pph23Rate: Number($('#t_pph').value) || 2, ppnRate: Number($('#t_ppn').value) || 1.1, defaultPungut: $('#t_def').checked, pkp: $('#t_pkp').checked }; save(); toast('Pengaturan pajak disimpan'); };
     $('#saveFin').onclick = () => { S.finance = { modal: Number($('#fin_modal').value) || 0, kasAwal: Number($('#fin_kas').value) || 0 }; save(); toast('Modal & kas awal disimpan'); };
-    $('#uAdd').onclick = () => { const n = $('#u_name').value.trim(); if (!n) return toast('Nama wajib diisi', true); const role = $('#u_role').value; const u = { id: rid('u'), name: n, role, username: n.toLowerCase().replace(/\s/g, ''), pin: $('#u_pin').value || '0000', phone: $('#u_phone').value.trim() }; if (role === 'staff') u.perms = ['dashboard', 'orders', 'invoices']; S.users.push(u); save(); go('settings'); toast(role === 'staff' ? 'Admin Terbatas ditambahkan — atur izinnya' : role === 'owner' ? 'Owner ditambahkan — akses penuh kecuali Pengaturan' : 'Driver ditambahkan'); };
-    $$('#view [data-udel]').forEach(b => b.onclick = () => { if (confirm('Hapus pengguna?')) { S.users = S.users.filter(u => u.id !== b.dataset.udel); save(); go('settings'); } });
-    $$('#view [data-utoggle]').forEach(b => b.onclick = () => {
-      const u = find('users', b.dataset.utoggle); if (!u) return;
-      const off = u.active !== false;
-      if (off && !confirm('Nonaktifkan akun ' + u.name + '? Akun tidak bisa login sampai diaktifkan kembali.')) return;
-      u.active = off ? false : true; save(); go('settings');
-      toast(off ? 'Akun ' + u.name + ' dinonaktifkan' : 'Akun ' + u.name + ' diaktifkan kembali');
-    });
-    $$('#view [data-perm]').forEach(b => b.onclick = () => permForm(find('users', b.dataset.perm)));
-    $$('#view [data-dedit]').forEach(b => b.onclick = () => driverForm(find('users', b.dataset.dedit)));
+    if (isAdmin()) bindUsers();
     $('#tAdd').onclick = () => { const n = $('#t_dest').value.trim(); if (!n) return toast('Isi nama tujuan', true); if ((S.destinations || []).some(d => d.name.toLowerCase() === n.toLowerCase())) return toast('Tujuan sudah ada', true); const pr = Number($('#t_price').value) || 0; (S.destinations = S.destinations || []).push({ id: rid('dst'), name: n, price: pr }); save(); go('settings'); toast(pr ? 'Tujuan + ongkos standar ditambahkan' : 'Tujuan ditambahkan — isi ongkos standar lewat Edit agar otomatis terisi di SJ/invoice'); };
     $$('#view [data-tedit]').forEach(b => b.onclick = () => {
       const d = find('destinations', b.dataset.tedit); if (!d) return;
@@ -1742,7 +1778,7 @@
         u.name = n; u.phone = $('#d_phone').value.trim(); u.vehicleId = $('#d_veh').value;
         let ns = 0;
         S.sj.filter(s => s.driverId === u.id && s.status !== 'selesai' && s.status !== 'batal').forEach(s => { s.driverName = u.name; s.driverPhone = u.phone; if (u.vehicleId) s.plate = vehPlate(u.vehicleId); ns++; });
-        save(); closeModal(); go('settings'); toast('Data driver disimpan' + (ns ? ` — ${ns} surat jalan aktif ikut diperbarui` : ''));
+        save(); closeModal(); go(CUR); toast('Data driver disimpan' + (ns ? ` — ${ns} surat jalan aktif ikut diperbarui` : ''));
       };
     });
   }
@@ -1751,12 +1787,80 @@
     const cur = Array.isArray(u.perms) ? u.perms : [];
     modal('Atur Izin Akses — ' + u.name, `
       <p class="muted" style="margin-bottom:10px">Centang modul yang boleh diakses ${esc(u.name)}. Perubahan berlaku saat pengguna login ulang. <strong>Laporan Keuangan (Laba Rugi/Neraca) hanya untuk Admin 1 &amp; Owner</strong> — tidak dapat diizinkan ke admin terbatas.</p>
-      <div class="grid g2">${NAV_ADMIN.filter(([id]) => id !== 'reports').map(([id, l]) => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="pm" value="${id}" style="width:auto" ${cur.includes(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+      <div class="grid g2">${NAV_ADMIN.filter(([id]) => id !== 'reports' && id !== 'users').map(([id, l]) => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="pm" value="${id}" style="width:auto" ${cur.includes(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan Izin</button></div>`, () => {
       $('#mCancel').onclick = closeModal;
-      $('#mSave').onclick = () => { u.perms = $$('.pm:checked').map(c => c.value); save(); closeModal(); go('settings'); toast('Izin ' + u.name + ' disimpan'); };
+      $('#mSave').onclick = () => { u.perms = $$('.pm:checked').map(c => c.value); save(); closeModal(); go(CUR); toast('Izin ' + u.name + ' disimpan'); };
     });
   }
+
+  /* ---------- penyempurnaan tampilan (dipanggil tiap render) ----------
+     1) Tabel -> card vertikal di HP: label kolom ditempel ke tiap sel (data-label).
+     2) Aksi bertumpuk (>=3 tombol) -> 1 tombol titik tiga dengan dropdown.
+     3) Daftar panjang: pagination 20 baris + tombol Muat Lebih Banyak + pencarian.
+     Tidak mengubah data/logika — hanya DOM tampilan; handler yang sudah terikat tetap menempel pada elemennya. */
+  function enhanceView() {
+    const root = $('#view'); if (!root) return;
+    $$('.tbl-wrap > table', root).forEach(tbl => {
+      const ths = $$('thead th', tbl);
+      if (!ths.length) return;
+      const rows = $$('tbody tr', tbl);
+      const dataRows = [];
+      rows.forEach(tr => {
+        const tds = [...tr.children].filter(c => c.tagName === 'TD');
+        if (tds.length === 1 && tds[0].hasAttribute('colspan')) return;
+        dataRows.push(tr);
+        tds.forEach((td, i) => { if (ths[i]) td.setAttribute('data-label', ths[i].textContent.trim()); });
+        tds[0].classList.add('td-primary');
+        /* Baris 1 card: nomor tebal + tanggal di kanan (Pesanan & Surat Jalan) */
+        if (tds[1] && /^(Tgl|Tanggal)$/.test((ths[1] ? ths[1].textContent : '').trim())) {
+          const d = document.createElement('span'); d.className = 'td-date'; d.innerHTML = tds[1].innerHTML;
+          tds[0].appendChild(d); tds[1].classList.add('td-merged');
+        }
+        tds.forEach(td => { if (td.classList.contains('money')) td.classList.add('td-money'); });
+        const act = tds[tds.length - 1];
+        const ra = act && act.querySelector('.row-actions');
+        if (ra) {
+          act.classList.add('td-actions');
+          if (ra.querySelectorAll('button').length >= 3 && !act.querySelector('.kebab')) {
+            const k = document.createElement('div'); k.className = 'kebab';
+            const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kebab-btn'; btn.textContent = '⋯'; btn.setAttribute('aria-label', 'Menu aksi');
+            const menu = document.createElement('div'); menu.className = 'kebab-menu';
+            [...ra.querySelectorAll('button')].forEach(b => menu.appendChild(b));
+            k.appendChild(btn); k.appendChild(menu); act.innerHTML = ''; act.appendChild(k);
+          }
+        }
+      });
+      if (dataRows.length > 20) {
+        const wrap = tbl.closest('.tbl-wrap');
+        let shown = 20, q = '';
+        const search = document.createElement('input'); search.type = 'search'; search.className = 'list-search'; search.placeholder = 'Cari di daftar…';
+        wrap.parentNode.insertBefore(search, wrap);
+        const more = document.createElement('button'); more.type = 'button'; more.className = 'btn load-more';
+        wrap.parentNode.insertBefore(more, wrap.nextSibling);
+        const apply = () => {
+          let vis = 0, match = 0;
+          dataRows.forEach(tr => {
+            const ok = !q || tr.textContent.toLowerCase().includes(q);
+            if (ok) { match++; if (vis < shown) { tr.style.display = ''; vis++; } else tr.style.display = 'none'; }
+            else tr.style.display = 'none';
+          });
+          more.style.display = match > shown ? '' : 'none';
+          more.textContent = 'Muat Lebih Banyak (' + Math.max(0, match - shown) + ' lagi)';
+        };
+        more.onclick = () => { shown += 20; apply(); };
+        search.oninput = () => { q = search.value.trim().toLowerCase(); shown = 20; apply(); };
+        apply();
+      }
+    });
+  }
+  /* Titik tiga: buka/tutup dropdown aksi; klik di luar menutup */
+  document.addEventListener('click', (e) => {
+    const kb = e.target.closest && e.target.closest('.kebab-btn');
+    $$('.kebab.open').forEach(k => { if (!kb || k !== kb.parentElement) k.classList.remove('open'); });
+    if (kb) { kb.parentElement.classList.toggle('open'); return; }
+    if (e.target.closest && e.target.closest('.kebab-menu .btn')) $$('.kebab.open').forEach(k => k.classList.remove('open'));
+  });
 
   /* ---------- koneksi & install ---------- */
   let deferredPrompt = null;

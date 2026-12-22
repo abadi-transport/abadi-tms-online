@@ -3,13 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#004282">
-<title>ATN System Informasi (ASI) — PT Abadi Transport Nusindo Online</title>
+<meta name="theme-color" content="#0F2A4D">
+<title>ATN System Informasi (ASI) - Sistem Ekspedisi</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/logo-atn.jpg" type="image/jpeg">
 <link rel="apple-touch-icon" href="icons/logo-atn.jpg">
-<link rel="stylesheet" href="css/styles.css?v=38">
-<link rel="stylesheet" href="js/vendor/leaflet.css?v=38">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css?v=39">
+<link rel="stylesheet" href="js/vendor/leaflet.css?v=39">
 </head>
 <body>
 <div id="app" class="app">
@@ -19,7 +22,8 @@
       <div class="login-brand">
         <img src="icons/logo-atn.jpg" alt="logo ATN" class="brand-logo">
         <h1>ATN System Informasi (ASI)</h1>
-        <p>PT Abadi Transport Nusindo — Sistem Pencatatan Harian Operasional &amp; Ekspedisi</p>
+        <p class="login-sub">SISTEM EKSPEDISI</p>
+        <p>PT Abadi Transport Nusindo — Jasa Ekspedisi Lombok - NTB - Se-Indonesia</p>
       </div>
       <div id="loginForm" class="login-form">
         <label>Pilih Pengguna</label>
@@ -28,7 +32,7 @@
         <input id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="Masukkan PIN">
         <button id="btnLogin" class="btn-primary">Masuk</button>
         <p class="hint">Aplikasi ONLINE — data terpusat di server, semua perangkat sinkron real-time.</p>
-        <p class="hint"><a href="track.html" style="color:#F37226">📍 Lacak pengiriman (untuk pelanggan, tanpa login)</a></p>
+        <p class="hint"><a href="track.html" style="color:#FF7A00">📍 Lacak pengiriman (untuk pelanggan, tanpa login)</a></p>
       </div>
     </div>
   </section>
@@ -38,20 +42,25 @@
     <aside class="sidebar">
       <div class="side-brand">
         <img src="icons/logo-atn.jpg" alt="">
-        <div><strong>ATN System Informasi (ASI)</strong><small id="roleTag"></small></div>
+        <div><strong>ATN System Informasi (ASI)</strong><small class="side-sub">Sistem Ekspedisi</small><small id="roleTag"></small></div>
+        <button id="btnCollapse" class="collapse-btn" title="Ciutkan / lebarkan menu">«</button>
       </div>
       <nav id="nav"></nav>
-      <button id="btnInstall" class="btn-ghost side-logout">📲 Install Aplikasi</button>
-      <button id="btnPin" class="btn-ghost side-logout">Ganti PIN</button>
-      <button id="btnLogout" class="btn-ghost side-logout">Keluar</button>
+      <div class="side-actions">
+        <button id="btnInstall" class="side-btn side-install">📲 Install Aplikasi</button>
+        <button id="btnPin" class="side-btn side-pin">Ganti PIN</button>
+        <button id="btnLogout" class="side-btn side-logout">Keluar</button>
+      </div>
     </aside>
     <main class="main">
       <header class="topbar">
         <button id="btnMenu" class="icon-btn">☰</button>
+        <img src="icons/logo-atn.jpg" alt="" class="topbar-logo">
+        <div class="topbar-brand"><strong>ASI</strong><small>Sistem Ekspedisi</small></div>
         <h2 id="pageTitle">Dashboard</h2>
         <div class="topbar-right">
-          <span id="connDot" class="dot online" title="Status koneksi"></span>
           <span id="userTag"></span>
+          <span id="connDot" class="dot online" title="Status koneksi"></span>
         </div>
       </header>
       <div id="view" class="view"></div>
@@ -60,16 +69,15 @@
 </div>
 
 <div id="printArea"></div>
-<div id="asiCredit">Created by ATN System Informasi (ASI)</div>
 <div id="toast" class="toast"></div>
 <div id="modal" class="modal hidden"><div class="modal-box"><div class="modal-head"><h3 id="modalTitle"></h3><button id="modalClose" class="icon-btn">✕</button></div><div id="modalBody" class="modal-body"></div></div></div>
 
-<script src="js/db.js?v=38"></script>
-<script src="js/vendor/xlsx.full.min.js?v=38"></script>
-<script src="js/vendor/jspdf.umd.min.js?v=38"></script>
-<script src="js/vendor/jspdf.plugin.autotable.min.js?v=38"></script>
-<script src="js/vendor/qrcode.js?v=38"></script>
-<script src="js/vendor/leaflet.js?v=38"></script>
-<script src="js/app.js?v=38"></script>
+<script src="js/db.js?v=39"></script>
+<script src="js/vendor/xlsx.full.min.js?v=39"></script>
+<script src="js/vendor/jspdf.umd.min.js?v=39"></script>
+<script src="js/vendor/jspdf.plugin.autotable.min.js?v=39"></script>
+<script src="js/vendor/qrcode.js?v=39"></script>
+<script src="js/vendor/leaflet.js?v=39"></script>
+<script src="js/app.js?v=39"></script>
 </body>
 </html>
