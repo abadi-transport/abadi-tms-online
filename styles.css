@@ -271,3 +271,76 @@ tr:hover td{background:#fafbfd}
   .kebab-menu{position:absolute;right:0;top:42px}
   .list-search{max-width:100%}
 }
+
+/* ===== VERSI FINAL RINGKAS: dashboard KPI, card 3 baris, accordion, grid armada ===== */
+body{overflow-x:hidden}
+.view{max-width:1280px;margin:0 auto;width:100%}
+.kgrid{display:grid;gap:12px;margin-top:14px}
+.kgrid4{grid-template-columns:repeat(4,1fr)}
+.kgrid3{grid-template-columns:repeat(3,1fr)}
+.kgrid .kpi{min-height:85px;padding:12px 14px}
+.kgrid .kpi .val{font-size:20px;margin-top:4px}
+.kgrid .kpi .sub{margin-top:2px}
+@media(max-width:820px){.kgrid4{grid-template-columns:1fr 1fr}.kgrid3{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.kgrid4{grid-template-columns:1fr 1fr}.kgrid3{grid-template-columns:1fr}.kgrid .kpi .val{font-size:17px}}
+/* Card ringkas 3 baris (Pesanan / Surat Jalan / Invoice) */
+.cl-bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.cl-bar .cl-search{flex:1;min-width:160px}
+.cl-bar .cl-status{width:auto;min-width:150px;flex:none}
+.rcard{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:10px 14px;margin-bottom:10px;cursor:pointer;position:relative}
+.rcard:hover{border-color:var(--orange)}
+.rc-r1{display:flex;align-items:center;gap:10px}
+.rc-r1 strong{color:var(--navy);font-size:14px;white-space:nowrap}
+.rc-date{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap}
+.rc-r2{color:var(--text);font-size:13px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-r3{display:flex;align-items:center;gap:10px;margin-top:5px}
+.rc-sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.rc-money{color:var(--orange);font-weight:800;font-size:14px;white-space:nowrap}
+.rc-r3 .kebab{flex:none}
+.rc-r3 .kebab-menu{top:40px}
+/* Tabel ringkas Pengiriman Terbaru di dashboard */
+.dash-sj{max-height:none}
+.dash-sj tbody tr{cursor:pointer}
+.dash-money{color:var(--orange);font-weight:700}
+@media(max-width:767px){
+  .dash-sj table thead{display:none}
+  .dash-sj table,.dash-sj tbody,.dash-sj tr,.dash-sj td{display:block;width:100%}
+  .dash-sj tr{display:flex;align-items:center;gap:10px;height:68px;margin:0;padding:0 12px;border:none;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
+  .dash-sj td{border:none;padding:0;display:block}
+  .dash-sj td::before{display:none}
+  .dash-sj td:first-child{flex:none}
+  .dash-sj td:first-child strong{font-size:12.5px}
+  .dash-sj .dash-cust{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+  .dash-sj .dash-driver{display:none}
+  .dash-sj .dash-money{flex:none;font-size:12.5px}
+  .dash-sj td:last-child{flex:none}
+}
+/* Accordion Pengaturan */
+.acc-wrap{max-width:900px}
+.acc-item{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden;box-shadow:var(--shadow)}
+.acc-head{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 16px;background:#fff;border:none;font-family:inherit;font-size:14px;font-weight:700;color:var(--navy);cursor:pointer;text-align:left}
+.acc-head:hover{background:#f7f9fc}
+.acc-ico{color:var(--orange);transition:transform .2s;flex:none}
+.acc-item.open .acc-ico{transform:rotate(180deg)}
+.acc-body{display:none;padding:0 16px 16px}
+.acc-item.open .acc-body{display:block}
+/* Grid armada kotak kecil */
+.veh-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:820px){.veh-grid{grid-template-columns:1fr 1fr}}
+.veh-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fafbfd}
+.veh-box b{display:block;font-size:13.5px;color:var(--navy)}
+.veh-box small{color:var(--muted);font-size:11px}
+.veh-del{background:none;border:none;color:var(--bad);cursor:pointer;font-size:15px;padding:4px;flex:none}
+.veh-form{display:flex;gap:8px;margin-top:12px}
+.veh-form input{flex:1;min-width:0}
+.veh-form .btn{flex:none}
+/* Detail modal */
+.kv-detail div{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.kv-detail span{color:var(--muted)}
+.kv-detail b{color:var(--text);text-align:right}
+/* Sidebar HP: scroll sendiri, tombol bawah tidak tertutup */
+@media(max-width:820px){
+  .sidebar{overflow-y:auto}
+  nav{flex:1 0 auto;padding-bottom:20px}
+  .side-actions{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+}
