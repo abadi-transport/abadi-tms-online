@@ -99,6 +99,7 @@
     ['cash', 'Kas & Bank', '💵'],
     ['romset', 'Laporan Omset', '📈'], ['rkeu', 'Laporan Keuangan', '📒'], ['reports', 'Laporan Neraca & Laba Rugi', '📑'],
     ['audit', 'Audit & Opname', '🔍'], ['stock', 'Stok & Persediaan', '📦'], ['assets', 'Inventaris & Aset', '🏢'],
+    ['armada', 'Armada', '🚚'], ['pelanggan', 'Pelanggan', '👥'],
     ['settings', 'Pengaturan', '⚙️']
   ];
   const NAV_DRIVER = [
@@ -132,7 +133,7 @@
   const NAV_GROUP = {
     dashboard: 'OPERASIONAL', orders: 'OPERASIONAL', dispatch: 'OPERASIONAL', myjobs: 'OPERASIONAL', sj: 'OPERASIONAL', tracking: 'OPERASIONAL',
     routes: 'KEUANGAN', invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', cash: 'KEUANGAN', romset: 'KEUANGAN', rkeu: 'KEUANGAN', reports: 'KEUANGAN',
-    stock: 'LAINNYA / MASTER', assets: 'LAINNYA / MASTER', audit: 'LAINNYA / MASTER', settings: 'LAINNYA / MASTER'
+    stock: 'LAINNYA / MASTER', assets: 'LAINNYA / MASTER', audit: 'LAINNYA / MASTER', armada: 'LAINNYA / MASTER', pelanggan: 'LAINNYA / MASTER', settings: 'LAINNYA / MASTER'
   };
   function buildNav() {
     const items = navFor(USER);
@@ -2029,6 +2030,162 @@
     toast('File Excel diunduh');
   }
 
+  /* ===================== ARMADA & PELANGGAN RINGKAS (tampilan saja — data beku) ===================== */
+  const VEH_STATUS = { tersedia: ['Tersedia', 'b-tersedia'], jalan: ['Dalam Perjalanan', 'b-prog'], perawatan: ['Perawatan', 'b-wait'] };
+  /* Status dibaca dari data asli; bila tidak ada field status, diturunkan dari pengiriman aktif (tanpa menulis apa pun) */
+  function vehStatus(v) {
+    const st = norm(v.status);
+    if (st === 'perawatan' || st === 'maintenance' || st === 'service') return 'perawatan';
+    if (st === 'jalan' || st === 'dalam perjalanan' || st === 'dalam_perjalanan') return 'jalan';
+    if (st === 'tersedia' || st === 'available') return 'tersedia';
+    const onTrip = S.dispatches.some(d => d.vehicleId === v.id && d.status !== 'selesai' && d.status !== 'batal') || S.sj.some(s => s.status !== 'selesai' && s.status !== 'batal' && v.plate && norm(s.plate) === norm(v.plate));
+    return onTrip ? 'jalan' : 'tersedia';
+  }
+  function vehDriver(v) {
+    if (v.driverName) return v.driverName;
+    const u = S.users.find(x => x.role === 'driver' && x.vehicleId === v.id);
+    if (u) return u.name;
+    const s = S.sj.find(x => x.status !== 'selesai' && x.status !== 'batal' && v.plate && norm(x.plate) === norm(v.plate));
+    return (s && s.driverName) || '-';
+  }
+  function vehTon(v) {
+    if (v.capacity != null && v.capacity !== '') return v.capacity;
+    if (v.maxTon != null && v.maxTon !== '') return v.maxTon;
+    if (v.muatan != null && v.muatan !== '') return v.muatan;
+    const a = (S.armadaTypes || []).find(x => norm(v.type).includes(norm(x.code)));
+    return a ? a.maxTon : '';
+  }
+  const armadaRows = () => S.vehicles.map(v => ({ v, name: v.name || v.plate, status: vehStatus(v), driver: vehDriver(v), ton: vehTon(v) }));
+  function armadaFiltered() {
+    const q = norm(ARM.q);
+    return armadaRows().filter(r => (ARM.filter === 'semua' || r.status === ARM.filter) && (!q || norm(r.name).includes(q) || norm(r.v.plate).includes(q) || norm(r.driver).includes(q)));
+  }
+  const pelTotal = (c) => S.sj.filter(s => s.customerId === c.id && s.status !== 'batal').length;
+  function shortAddr(a) {
+    const s = String(a || '').trim(); if (!s) return '-';
+    const parts = s.split(',').map(x => x.trim()).filter(Boolean);
+    if (parts.length >= 2) return parts[0] + ', ' + parts[1];
+    return s.length > 32 ? s.slice(0, 32) + '…' : s;
+  }
+  const pelRows = () => S.customers.map(c => ({ c, company: c.company || c.name, total: pelTotal(c), short: shortAddr(c.address) }));
+  function pelFiltered() { const q = norm(PEL.q); return pelRows().filter(r => !q || norm(r.c.name).includes(q) || norm(r.company).includes(q) || norm(r.c.phone).includes(q)); }
+  function pagerHtml(page, pages, attr) {
+    if (pages <= 1) return '';
+    let h = '<div class="pager">';
+    h += `<button class="btn btn-sm" ${attr}="${page - 1}" ${page <= 1 ? 'disabled' : ''}>‹</button>`;
+    for (let i = 1; i <= pages; i++) h += `<button class="btn btn-sm ${i === page ? 'pg-active' : ''}" ${attr}="${i}">${i}</button>`;
+    h += `<button class="btn btn-sm" ${attr}="${page + 1}" ${page >= pages ? 'disabled' : ''}>›</button></div>`;
+    return h;
+  }
+  const ARM = { page: 1, filter: 'semua', q: '' };
+  const PEL = { page: 1, q: '' };
+  const ARM_PER = 6, PEL_PER = 5;
+  function armListHtml() {
+    const rows = armadaFiltered();
+    const pages = Math.max(1, Math.ceil(rows.length / ARM_PER));
+    if (ARM.page > pages) ARM.page = pages;
+    const slice = rows.slice((ARM.page - 1) * ARM_PER, ARM.page * ARM_PER);
+    return `<div class="arm-grid pg-anim">${slice.map((r, i) => `
+      <div class="arm-card rise" style="animation-delay:${i * 50}ms">
+        <div class="arm-head"><strong>🚚 ${esc(r.name)}</strong><span class="badge ${VEH_STATUS[r.status][1]}">${VEH_STATUS[r.status][0]}</span></div>
+        <div class="arm-row"><strong>${esc(r.v.plate)}</strong>${r.v.type ? ' | ' + esc(r.v.type) : ''}</div>
+        <div class="arm-row">Driver: ${esc(r.driver)} | Muatan: ${r.ton !== '' ? esc(r.ton) + ' Ton' : '-'}</div>
+        <div class="arm-actions"><button class="btn btn-sm btn-navy" data-vdetail="${r.v.id}">Detail</button><button class="btn btn-sm btn-orange" data-vedit="${r.v.id}">Edit</button></div>
+      </div>`).join('') || '<div class="empty">Tidak ada armada cocok</div>'}</div>
+    ${pagerHtml(ARM.page, pages, 'data-ap')}`;
+  }
+  VIEWS.armada = () => {
+    const all = armadaRows();
+    const cnt = (st) => all.filter(r => r.status === st).length;
+    return `<div class="toolbar" style="flex-wrap:wrap">
+      <div class="pill">Total Armada: ${all.length} | Tersedia: ${cnt('tersedia')} | Dalam Perjalanan: ${cnt('jalan')} | Perawatan: ${cnt('perawatan')}</div>
+      <div class="spacer"></div><button class="btn btn-navy btn-sm" id="addVeh">+ Tambah Armada</button></div>
+    <div class="toolbar" style="flex-wrap:wrap">
+      <div class="chip-row" style="margin:0">${[['semua', 'Semua'], ['tersedia', 'Tersedia'], ['jalan', 'Dalam Perjalanan'], ['perawatan', 'Perawatan']].map(([f, l]) => `<button class="chip ${ARM.filter === f ? 'active' : ''}" data-af="${f}">${l}</button>`).join('')}</div>
+      <div class="spacer"></div><input id="armSearch" class="search" placeholder="Search Nopol / Nama Driver…" value="${esc(ARM.q)}"></div>
+    <div id="armList">${armListHtml()}</div>`;
+  };
+  VIEWS.armada_bind = () => {
+    const rebind = () => {
+      $$('#armList [data-ap]').forEach(b => b.onclick = () => { ARM.page = Number(b.dataset.ap); $('#armList').innerHTML = armListHtml(); rebind(); });
+      $$('#armList [data-vdetail]').forEach(b => b.onclick = () => vehDetail(b.dataset.vdetail));
+      $$('#armList [data-vedit]').forEach(b => b.onclick = () => vehForm(find('vehicles', b.dataset.vedit)));
+    };
+    $('#addVeh').onclick = () => vehForm(null);
+    $$('#view [data-af]').forEach(b => b.onclick = () => { ARM.filter = b.dataset.af; ARM.page = 1; go('armada'); });
+    $('#armSearch').oninput = () => { ARM.q = $('#armSearch').value; ARM.page = 1; $('#armList').innerHTML = armListHtml(); rebind(); };
+    rebind();
+  };
+  function vehDetail(id) {
+    const v = find('vehicles', id); if (!v) return;
+    const r = armadaRows().find(x => x.v.id === id);
+    const activeSj = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal' && ((v.plate && norm(s.plate) === norm(v.plate)) || S.dispatches.some(d => d.id === s.dispatchId && d.vehicleId === v.id)));
+    const row = (l, val) => `<tr><td style="width:40%">${l}</td><td><strong>${esc(val ?? '-')}</strong></td></tr>`;
+    modal('Detail Armada — ' + (v.name || v.plate), `
+      <table>${row('Nama Armada', v.name || v.plate)}${row('Nopol', v.plate)}${row('Jenis Kendaraan', v.type)}${row('Status', VEH_STATUS[r.status][0])}${row('Driver', r.driver)}${row('Muatan', r.ton !== '' ? r.ton + ' Ton' : '-')}${v.phone ? row('No. HP', v.phone) : ''}${v.note ? row('Catatan', v.note) : ''}</table>
+      ${activeSj.length ? `<div class="section-title" style="margin-top:12px">Pengiriman Aktif</div><table>${activeSj.map(s => `<tr><td>${esc(s.no)}</td><td>${esc(s.origin)} → ${esc(s.dest)}</td><td>${badge(STATUS.sj, s.status)}</td></tr>`).join('')}</table>` : '<p class="muted" style="margin-top:10px">Tidak ada pengiriman aktif untuk armada ini.</p>'}
+      <div class="form-actions"><button class="btn" id="mCancel">Tutup</button><button class="btn btn-orange" id="mEdit">Edit</button></div>`, () => {
+      $('#mCancel').onclick = closeModal;
+      $('#mEdit').onclick = () => vehForm(v);
+    });
+  }
+  function vehForm(v) {
+    const isNew = !v;
+    modal(isNew ? 'Tambah Armada' : 'Edit Armada — ' + (v.name || v.plate), `
+      <div class="field"><label>Nama Armada (opsional)</label><input id="v_name" value="${esc(v?.name || '')}" placeholder="mis. Truk Fuso 1"></div>
+      <div class="grid g2"><div class="field"><label>Nopol *</label><input id="v_plate" value="${esc(v?.plate || '')}" placeholder="DR 1234 AB"></div>
+      <div class="field"><label>Jenis Kendaraan</label><input id="v_type" value="${esc(v?.type || '')}" placeholder="CDD / CDDL / FUSO / TRONTON"></div></div>
+      <div class="grid g2"><div class="field"><label>Status</label><select id="v_status">${Object.keys(VEH_STATUS).map(k => `<option value="${k}" ${(v ? vehStatus(v) : 'tersedia') === k ? 'selected' : ''}>${VEH_STATUS[k][0]}</option>`).join('')}</select></div>
+      <div class="field"><label>Muatan (Ton)</label><input id="v_ton" type="number" value="${v ? vehTon(v) : ''}" placeholder="mis. 18"></div></div>
+      <div class="field"><label>Nama Driver (opsional)</label><input id="v_driver" value="${esc(v?.driverName || '')}" placeholder="mis. Pak Hasan"></div>
+      <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
+      $('#mCancel').onclick = closeModal;
+      $('#mSave').onclick = () => {
+        const p = $('#v_plate').value.trim(); if (!p) return toast('Nopol wajib', true);
+        const data = { name: $('#v_name').value.trim(), plate: p, type: $('#v_type').value.trim(), status: $('#v_status').value, capacity: $('#v_ton').value !== '' ? Number($('#v_ton').value) : '', driverName: $('#v_driver').value.trim() };
+        if (isNew) { S.vehicles.push(Object.assign({ id: rid('v') }, data)); }
+        else Object.assign(v, data);
+        save(); closeModal(); go('armada'); toast(isNew ? 'Armada ditambahkan' : 'Armada disimpan');
+      };
+    });
+  }
+  function pelListHtml() {
+    const rows = pelFiltered();
+    const pages = Math.max(1, Math.ceil(rows.length / PEL_PER));
+    if (PEL.page > pages) PEL.page = pages;
+    const slice = rows.slice((PEL.page - 1) * PEL_PER, PEL.page * PEL_PER);
+    return `<div class="tbl-wrap pg-anim"><table class="pel-table"><thead><tr><th>Nama Pelanggan</th><th>Perusahaan</th><th>No. Telp</th><th>Alamat Singkat</th><th>Total Pengiriman</th><th>Aksi</th></tr></thead>
+      <tbody>${slice.map((r, i) => `<tr class="rise" style="animation-delay:${i * 50}ms"><td><strong>${esc(r.c.name)}</strong></td><td>${esc(r.company)}</td><td>${esc(r.c.phone || '-')}</td><td>${esc(r.short)}</td><td style="text-align:center">${r.total}x</td><td><div class="row-actions"><button class="btn btn-sm btn-navy" data-pdetail="${r.c.id}">Detail</button><button class="btn btn-sm btn-orange" data-pedit="${r.c.id}">Edit</button></div></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Tidak ada pelanggan cocok</div></td></tr>'}</tbody></table></div>
+    ${pagerHtml(PEL.page, pages, 'data-pp')}`;
+  }
+  VIEWS.pelanggan = () => `<div class="toolbar" style="flex-wrap:wrap">
+      <div class="pill">Total Pelanggan: ${S.customers.length}</div>
+      <div class="spacer"></div><input id="pelSearch" class="search" placeholder="Search Nama / Perusahaan…" value="${esc(PEL.q)}">
+      <button class="btn btn-navy btn-sm" id="addCust">+ Tambah Pelanggan</button></div>
+    <div id="pelList">${pelListHtml()}</div>`;
+  VIEWS.pelanggan_bind = () => {
+    const rebind = () => {
+      $$('#pelList [data-pp]').forEach(b => b.onclick = () => { PEL.page = Number(b.dataset.pp); $('#pelList').innerHTML = pelListHtml(); rebind(); });
+      $$('#pelList [data-pdetail]').forEach(b => b.onclick = () => pelDetail(b.dataset.pdetail));
+      $$('#pelList [data-pedit]').forEach(b => b.onclick = () => customerForm(null, find('customers', b.dataset.pedit)));
+    };
+    $('#addCust').onclick = () => customerForm();
+    $('#pelSearch').oninput = () => { PEL.q = $('#pelSearch').value; PEL.page = 1; $('#pelList').innerHTML = pelListHtml(); rebind(); };
+    rebind();
+  };
+  function pelDetail(id) {
+    const c = find('customers', id); if (!c) return;
+    const sjs = S.sj.filter(s => s.customerId === id && s.status !== 'batal').slice(-5).reverse();
+    const row = (l, val) => `<tr><td style="width:40%">${l}</td><td><strong>${esc(val ?? '-')}</strong></td></tr>`;
+    modal('Detail Pelanggan — ' + c.name, `
+      <table>${row('Nama Pelanggan', c.name)}${row('Perusahaan', c.company || c.name)}${row('No. Telp', c.phone)}${row('NPWP', c.npwp)}${row('Alamat Lengkap', c.address)}${row('Total Pengiriman', pelTotal(c) + 'x')}</table>
+      ${sjs.length ? `<div class="section-title" style="margin-top:12px">Pengiriman Terakhir</div><table>${sjs.map(s => `<tr><td>${esc(s.no)}</td><td>${fmtDate(s.date)}</td><td>${esc(s.dest)}</td><td>${badge(STATUS.sj, s.status)}</td></tr>`).join('')}</table>` : ''}
+      <div class="form-actions"><button class="btn" id="mCancel">Tutup</button><button class="btn btn-orange" id="mEdit">Edit</button></div>`, () => {
+      $('#mCancel').onclick = closeModal;
+      $('#mEdit').onclick = () => customerForm(null, c);
+    });
+  }
+
   /* ===================== PENGATURAN ===================== */
   VIEWS.settings = () => `
     <div class="grid g2">
@@ -2048,12 +2205,11 @@
         <button class="btn btn-sm btn-navy" id="uAdd" style="margin-top:8px">+ Tambah Pengguna</button>
         <p class="muted" style="margin-top:8px">Admin 1 membuat &amp; mengatur izin Admin 2. Pembatasan ini di level aplikasi/perangkat (bukan keamanan server).</p></div>` : ''}
       <div class="card"><div class="section-title">Pelanggan</div>
-        ${S.customers.map(c => `<div class="list-item"><div>${esc(c.name)}<br><span class="muted">${esc(c.phone || '')}</span></div><button class="btn btn-sm" data-cdel="${c.id}">Hapus</button></div>`).join('') || '<div class="muted">Belum ada.</div>'}
-        <button class="btn btn-sm btn-navy" id="cAdd" style="margin-top:8px">+ Tambah Pelanggan</button></div>
+        <p class="muted">${S.customers.length} pelanggan terdaftar — tampilan tabel ringkas, search &amp; detail.</p>
+        <button class="btn btn-sm btn-navy" data-go="pelanggan" style="margin-top:8px">Buka Halaman Pelanggan →</button></div>
       <div class="card"><div class="section-title">Armada</div>
-        ${S.vehicles.map(v => `<div class="list-item"><div>${esc(v.plate)} <span class="muted">${esc(v.type || '')}</span></div><button class="btn btn-sm" data-vdel="${v.id}">Hapus</button></div>`).join('') || '<div class="muted">Belum ada.</div>'}
-        <div class="grid g2" style="margin-top:10px"><input id="v_plate" placeholder="Plat (DR 1234 AB)"><input id="v_type" placeholder="Jenis (CDE/Tronton)"></div>
-        <button class="btn btn-sm btn-navy" id="vAdd" style="margin-top:8px">+ Tambah Armada</button></div>
+        <p class="muted">${S.vehicles.length} armada terdaftar — grid ringkas, filter status &amp; pagination.</p>
+        <button class="btn btn-sm btn-navy" data-go="armada" style="margin-top:8px">Buka Halaman Armada →</button></div>
       <div class="card"><div class="section-title">Tujuan Pengiriman (Master)</div>
         ${(S.destinations || []).map(d => `<div class="list-item"><div><strong>${esc(d.name)}</strong>${d.price ? `<br><span class="muted">Ongkos standar: ${rp(d.price)}</span>` : ''}</div><div class="row-actions"><button class="btn btn-sm" data-tedit="${d.id}">Edit</button><button class="btn btn-sm" data-tdel="${d.id}">Hapus</button></div></div>`).join('') || '<div class="muted">Belum ada. Tambahkan tujuan pengiriman beserta ongkos standarnya.</div>'}
         <div class="grid g2" style="margin-top:10px"><input id="t_dest" placeholder="mis. Bima — Pelabuhan Sape"><input id="t_price" type="number" placeholder="Ongkos standar (Rp)"></div>
@@ -2102,21 +2258,22 @@
       });
     });
     $$('#view [data-tdel]').forEach(b => b.onclick = () => { if (confirm('Hapus tujuan ini dari master?')) { S.destinations = S.destinations.filter(d => d.id !== b.dataset.tdel); save(); go('settings'); } });
-    $('#cAdd').onclick = () => customerForm();
-    $$('#view [data-cdel]').forEach(b => b.onclick = () => { if (confirm('Hapus pelanggan?')) { S.customers = S.customers.filter(c => c.id !== b.dataset.cdel); save(); go('settings'); } });
-    $('#vAdd').onclick = () => { const p = $('#v_plate').value.trim(); if (!p) return toast('Plat wajib', true); S.vehicles.push({ id: rid('v'), plate: p, type: $('#v_type').value }); save(); go('settings'); };
-    $$('#view [data-vdel]').forEach(b => b.onclick = () => { if (confirm('Hapus armada?')) { S.vehicles = S.vehicles.filter(v => v.id !== b.dataset.vdel); save(); go('settings'); } });
+    $$('#view [data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
     $('#expJson').onclick = async () => { toast('Menyiapkan export…'); const data = await DB.exportAll($('#incMedia').checked); const blob = new Blob([JSON.stringify(data)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'abadi-tms-backup-' + today() + '.json'; a.click(); toast('File backup diunduh'); };
     $('#installBtn').onclick = () => deferredPrompt ? deferredPrompt.prompt() : toast('Gunakan menu browser → Install / Tambahkan ke Layar Utama');
   };
-  function customerForm(cb) { modal('Tambah Pelanggan', `
-    <div class="field"><label>Nama Pelanggan</label><input id="cu_name"></div>
-    <div class="grid g2"><div class="field"><label>Kontak/Telp</label><input id="cu_phone"></div>
-    <div class="field"><label>NPWP</label><input id="cu_npwp"></div></div>
-    <div class="field"><label>Alamat</label><textarea id="cu_addr" rows="2"></textarea></div>
+  function customerForm(cb, edit) { modal(edit ? 'Edit Pelanggan — ' + edit.name : 'Tambah Pelanggan', `
+    <div class="field"><label>Nama Pelanggan</label><input id="cu_name" value="${esc(edit?.name || '')}"></div>
+    <div class="field"><label>Perusahaan (opsional)</label><input id="cu_company" value="${esc(edit?.company || '')}" placeholder="mis. PT TRITEGUH MANUNGGAL SEJATI"></div>
+    <div class="grid g2"><div class="field"><label>Kontak/Telp</label><input id="cu_phone" value="${esc(edit?.phone || '')}"></div>
+    <div class="field"><label>NPWP</label><input id="cu_npwp" value="${esc(edit?.npwp || '')}"></div></div>
+    <div class="field"><label>Alamat</label><textarea id="cu_addr" rows="2">${esc(edit?.address || '')}</textarea></div>
     <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
     $('#mCancel').onclick = closeModal;
-    $('#mSave').onclick = () => { const n = $('#cu_name').value.trim(); if (!n) return toast('Nama wajib', true); S.customers.push({ id: rid('cus'), name: n, phone: $('#cu_phone').value, npwp: $('#cu_npwp').value, address: $('#cu_addr').value }); save(); closeModal(); toast('Pelanggan ditambahkan'); if (cb) cb(); else go('settings'); };
+    $('#mSave').onclick = () => { const n = $('#cu_name').value.trim(); if (!n) return toast('Nama wajib', true);
+      const data = { name: n, company: $('#cu_company').value.trim(), phone: $('#cu_phone').value, npwp: $('#cu_npwp').value, address: $('#cu_addr').value };
+      if (edit) Object.assign(edit, data); else S.customers.push(Object.assign({ id: rid('cus') }, data));
+      save(); closeModal(); toast(edit ? 'Pelanggan disimpan' : 'Pelanggan ditambahkan'); if (cb) cb(); else go(edit ? 'pelanggan' : 'settings'); };
   }); }
 
   /* Data driver: nama, no HP, plat default — otomatis tersinkron ke Surat Jalan */

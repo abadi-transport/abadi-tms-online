@@ -491,3 +491,21 @@ nav{padding:6px 0}
   .scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:35}
   .topbar-brand small{display:none}
 }
+
+/* ===== Armada & Pelanggan ringkas (24 Des 2026) — tampilan saja, data beku ===== */
+.arm-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.arm-card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;box-shadow:var(--shadow)}
+.arm-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.arm-head strong{color:var(--navy);font-size:13.5px}
+.arm-row{font-size:12.5px;color:var(--text);margin-top:6px}
+.arm-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
+.b-tersedia{background:#E6F4EA;color:#1E7D32}
+.pager{display:flex;gap:6px;justify-content:center;align-items:center;margin-top:12px}
+.pager .btn{min-width:32px}
+.pager .pg-active{background:var(--navy);color:#fff;border-color:var(--navy)}
+.pager .btn:disabled{opacity:.4;cursor:default}
+.pg-anim{animation:vIn .2s ease both}
+#view .pel-table td{font-size:12.5px;vertical-align:middle}
+#view .pel-table td:first-child{text-align:left}
+#view .pel-table td:nth-child(5){text-align:center}
+@media(max-width:900px){.arm-grid{grid-template-columns:1fr}}
