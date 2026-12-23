@@ -211,6 +211,12 @@ function mergeState(incoming, user, deviceId) {
       return o;
     });
   }
+  /* SJ Selesai/Terkirim tidak boleh dimundurkan (melindungi koreksi status Bos dari perangkat ber-data lama) */
+  if (Array.isArray(out.sj)) out.sj = out.sj.map(s => {
+    const old = state.sj.find(x => x.id === s.id);
+    if (old && old.status === 'selesai' && s.status !== 'selesai' && !s.unlockReason) return Object.assign({}, s, { status: 'selesai' });
+    return s;
+  });
   // PIN tidak dikirim ke klien — pertahankan PIN tersimpan saat admin menyimpan users
   if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; return u; });
   out.counters = maxCounters(state.counters, inc.counters);
@@ -494,6 +500,37 @@ function cleanupM10() {
   console.log('RESTORE darurat selesai: pesanan ' + before.o + '->' + state.orders.length + ', SJ ' + before.s + '->' + state.sj.length + ', penugasan ' + before.d + '->' + state.dispatches.length);
 }
 
+/* ---------- OPERASI UBAH STATUS (1x, perintah Bos 23 Des 2026) ----------
+   BUKAN migrasi dan BUKAN tombol: TIDAK membuat/menghapus record, TIDAK mengubah
+   field apa pun selain `status`. Pesanan & SJ yang masih "jalan" (Dalam Perjalanan)
+   diubah jadi "selesai" (Terkirim); Penugasan tertaut (No SI sama) ikut "selesai".
+   Ongkir, tanggal, tujuan, driver, plat, No SJ/SI/Invoice, total invoice TIDAK disentuh.
+   Jumlah data tetap. Audit Log: tepat 1 baris. Jalan sekali (flag), tidak terulang. */
+function statusTerkirim43() {
+  if (state.status_terkirim_done) return;
+  const norm = (x) => String(x || '').trim().toLowerCase();
+  const siOrder = (o) => norm(o.si || o.ref);
+  const siSJ = (s) => norm(s.si || s.ref);
+  let nO = 0, nS = 0, nD = 0;
+  const siChanged = new Set();
+  state.orders.forEach(o => { if (o.status === 'jalan') { o.status = 'selesai'; nO++; siChanged.add(siOrder(o)); } });
+  state.sj.forEach(s => { if (s.status === 'jalan') { s.status = 'selesai'; nS++; siChanged.add(siSJ(s)); } });
+  state.dispatches.forEach(d => {
+    if (d.status === 'batal' || d.status === 'selesai') return;
+    const o = state.orders.find(x => x.id === d.orderId);
+    const s = state.sj.find(x => x.dispatchId === d.id || (o && x.orderId === o.id));
+    const si = o ? siOrder(o) : (s ? siSJ(s) : '');
+    if ((o && o.status === 'selesai') || (s && s.status === 'selesai') || siChanged.has(si)) { d.status = 'selesai'; nD++; }
+  });
+  state.status_terkirim_done = true;
+  if (nO || nS || nD) {
+    if (!Array.isArray(state.statusLog)) state.statusLog = [];
+    state.statusLog.push({ id: 'slog_st43_' + Date.now(), ts: new Date().toISOString(), user: 'Admin Utama', action: 'ubah-status-terkirim', ref: nO + ' pesanan', reason: 'Ubah status ' + nO + ' pesanan jadi Terkirim oleh Admin Utama, 23 Des 2026, karena sudah terkirim semua - hanya ubah status' });
+    console.log('Ubah status (hanya field status): ' + nO + ' pesanan, ' + nS + ' SJ, ' + nD + ' penugasan -> Terkirim');
+  }
+  persist();
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -507,7 +544,7 @@ function cleanupM10() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -518,7 +555,7 @@ function cleanupM10() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
