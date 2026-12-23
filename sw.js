@@ -1,7 +1,7 @@
 /* Versi ONLINE: service worker caching penuh agar aplikasi memenuhi syarat instal PWA
    (prompt "Install aplikasi" muncul di Chrome/Android seperti versi offline).
    Data API TIDAK pernah di-cache — selalu dari server (real-time). */
-const CACHE = 'asi-online-v36';
+const CACHE = 'asi-online-v46';
 const SHELL = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const SHELL = [
   './css/styles.css',
   './js/db.js',
   './js/master-data.js',
+  './js/wilayah-data.js',
+  './js/wilayah.js',
   './js/app.js',
   './js/vendor/xlsx.full.min.js',
   './js/vendor/jspdf.umd.min.js',
@@ -55,7 +57,7 @@ self.addEventListener('fetch', (e) => {
   }
 
   /* File inti aplikasi: NETWORK-FIRST agar update (Owner, fitur baru) langsung terpakai, fallback cache saat offline */
-  const core = /(^|\/)(app\.js|db\.js|styles\.css|manifest\.webmanifest|track\.html|beranda\.html|profil\.html|index\.html)$/;
+  const core = /(^|\/)(app\.js|db\.js|wilayah\.js|styles\.css|manifest\.webmanifest|track\.html|beranda\.html|profil\.html|index\.html)$/;
   if (core.test(url.pathname)) {
     e.respondWith(
       fetch(req).then((res) => {

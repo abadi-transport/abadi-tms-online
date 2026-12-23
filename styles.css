@@ -369,3 +369,12 @@ label{font-size:12px;font-weight:700;color:#4A5568}
   .rec-head{flex-wrap:wrap}
   .dh-greet{font-size:17px}
 }
+
+/* ===== Ongkos & Rute: picker wilayah + tabel 1 rute = 1 baris = 4 harga (palet final) ===== */
+.wp-hasil{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.wp-item{display:block;width:100%;text-align:left;background:#fff;border:1px solid #E8ECF1;border-radius:8px;padding:8px 12px;font-size:13px;color:var(--text);cursor:pointer}
+.wp-item:hover{border-color:var(--orange);background:#FFF7F0}
+.tbl-rute{min-width:860px}
+.tbl-rute th{white-space:nowrap}
+.tbl-rute td{font-size:12.5px;vertical-align:middle}
+.tbl-rute td.money{white-space:nowrap;font-weight:700;color:var(--navy)}
