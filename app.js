@@ -54,7 +54,7 @@
     $('#userTag').textContent = USER.name; $('#roleTag').textContent = roleLabel(USER.role);
     buildNav(); go(navFor(USER)[0] ? navFor(USER)[0][0] : 'dashboard');
   }
-  $('#btnLogout').onclick = () => DB.logout();
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#btnLogout')) DB.logout(); });
   function openPinForm() {
     if (!USER) return toast('Masuk dulu untuk mengganti PIN', true);
     modal('Ganti PIN Login — ' + USER.name, `
@@ -92,12 +92,14 @@
   /* ---------- nav & izin akses ---------- */
   const NAV_ADMIN = [
     ['dashboard', 'Dashboard', '📊'], ['orders', 'Pesanan', '📦'], ['dispatch', 'Penugasan Driver', '🧑‍✈️'],
-    ['sj', 'Surat Jalan', '🚚'], ['tracking', 'Tracking', '📍'], ['routes', 'Ongkos & Rute', '🛣️'],
+    ['sj', 'Surat Jalan', '🚚'], ['tracking', 'Tracking', '📍'],
+    ['routes', 'Ongkos & Rute', '🛣️'],
     ['expenses', 'Biaya Operasional', '💸'], ['expShort', 'Beban Jangka Pendek', '⏱️'], ['expLong', 'Beban Jangka Panjang', '📅'],
     ['invoices', 'Invoice & Penagihan', '🧾'], ['payments', 'Pembayaran Tagihan', '💰'], ['debts', 'Hutang & Pinjaman Bank', '🏦'],
-    ['cash', 'Kas & Bank', '💵'], ['audit', 'Audit & Opname', '🔍'],
-    ['stock', 'Stok & Persediaan', '📦'], ['assets', 'Inventaris & Aset', '🏢'],
-    ['reports', 'Laporan Keuangan', '📈'], ['settings', 'Pengaturan', '⚙️']
+    ['cash', 'Kas & Bank', '💵'],
+    ['romset', 'Laporan Omset', '📈'], ['rkeu', 'Laporan Keuangan', '📒'], ['reports', 'Laporan Neraca & Laba Rugi', '📑'],
+    ['audit', 'Audit & Opname', '🔍'], ['stock', 'Stok & Persediaan', '📦'], ['assets', 'Inventaris & Aset', '🏢'],
+    ['settings', 'Pengaturan', '⚙️']
   ];
   const NAV_DRIVER = [
     ['dashboard', 'Beranda', '📊'], ['orders', 'Pesanan', '📦'], ['myjobs', 'Penugasan Saya', '🧑‍✈️'],
@@ -123,26 +125,31 @@
     if (u.role === 'owner') return NAV_ADMIN.filter(([id]) => id !== 'settings');
     if (u.role === 'staff') return STAFF_NAV; /* akses operasional tetap */
     const p = Array.isArray(u.perms) ? u.perms : [];
-    return NAV_ADMIN.filter(([id]) => p.includes(id) && id !== 'reports');
+    return NAV_ADMIN.filter(([id]) => p.includes(id) && !['reports', 'romset', 'rkeu'].includes(id));
   }
   function canView(v) { return navFor(USER).some(n => n[0] === v); }
-  /* DESAIN FINAL: sidebar dikelompokkan OPERASIONAL / KEUANGAN / LAINNYA (tampilan saja) */
+  /* Sidebar SPS-style: kelompok Navy + accordion (tampilan saja, semua menu tetap ada) */
   const NAV_GROUP = {
-    orders: 'OPERASIONAL', dispatch: 'OPERASIONAL', myjobs: 'OPERASIONAL', sj: 'OPERASIONAL', tracking: 'OPERASIONAL', routes: 'OPERASIONAL',
-    invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', cash: 'KEUANGAN', reports: 'KEUANGAN',
-    stock: 'LAINNYA', assets: 'LAINNYA', audit: 'LAINNYA', settings: 'LAINNYA'
+    dashboard: 'OPERASIONAL', orders: 'OPERASIONAL', dispatch: 'OPERASIONAL', myjobs: 'OPERASIONAL', sj: 'OPERASIONAL', tracking: 'OPERASIONAL',
+    routes: 'KEUANGAN', invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', cash: 'KEUANGAN', romset: 'KEUANGAN', rkeu: 'KEUANGAN', reports: 'KEUANGAN',
+    stock: 'LAINNYA / MASTER', assets: 'LAINNYA / MASTER', audit: 'LAINNYA / MASTER', settings: 'LAINNYA / MASTER'
   };
   function buildNav() {
     const items = navFor(USER);
-    let html = '', lastG = null;
-    items.forEach(([id, l, i]) => {
-      const g = NAV_GROUP[id] || null;
-      if (g && g !== lastG) { html += `<div class="nav-group">${g}</div>`; lastG = g; }
-      if (!g) lastG = null;
-      html += `<div class="nav-item" data-v="${id}"><span class="ico">${i}</span>${l}</div>`;
+    const groups = [['OPERASIONAL', '🧭'], ['KEUANGAN', '💼'], ['LAINNYA / MASTER', '🗂️']];
+    let html = '';
+    groups.forEach(([g, gi]) => {
+      const gItems = items.filter(([id]) => (NAV_GROUP[id] || 'LAINNYA / MASTER') === g);
+      const acts = g === 'LAINNYA / MASTER' ? [['btnInstall', '📲', 'Install Aplikasi'], ['btnPin', '🔑', 'Ganti PIN'], ['btnLogout', '🚪', 'Keluar']] : [];
+      if (!gItems.length && !acts.length) return;
+      html += `<div class="nav-sec"><div class="nav-sec-head"><span class="nav-sec-ico">${gi}</span><span>${g}</span><span class="nav-chev">▾</span></div><div class="nav-sec-body">`;
+      gItems.forEach(([id, l, i]) => { html += `<div class="nav-item" data-v="${id}"><span class="ico">${i}</span><span class="nav-lbl">${l}</span><span class="nav-arrow">›</span></div>`; });
+      acts.forEach(([id, i, l]) => { html += `<div class="nav-item nav-act" id="${id}"><span class="ico">${i}</span><span class="nav-lbl">${l}</span><span class="nav-arrow">›</span></div>`; });
+      html += '</div></div>';
     });
     $('#nav').innerHTML = html;
-    $$('#nav .nav-item').forEach(n => n.onclick = () => go(n.dataset.v));
+    $$('#nav .nav-item[data-v]').forEach(n => n.onclick = () => go(n.dataset.v));
+    $$('#nav .nav-sec-head').forEach(h => h.onclick = () => h.parentElement.classList.toggle('closed'));
   }
 
   /* ---------- router ---------- */
@@ -154,13 +161,34 @@
     CUR = v;
     liveDestroy();
     $$('#nav .nav-item').forEach(n => n.classList.toggle('active', n.dataset.v === v));
-    $('#pageTitle').textContent = (NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
+    const act = $(`#nav .nav-item[data-v="${v}"]`); if (act) act.closest('.nav-sec')?.classList.remove('closed');
+    const label = (NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
+    $('#pageTitle') && ($('#pageTitle').textContent = label);
     $('.sidebar')?.classList.remove('open'); closeScrim();
-    $('#view').innerHTML = VIEWS[v] ? VIEWS[v]() : '<div class="empty">Tidak tersedia</div>';
+    const grp = NAV_GROUP[v] || 'LAINNYA / MASTER';
+    const crumb = v === 'dashboard' ? 'Home' : `Home / ${grp} / ${label}`;
+    const view = $('#view');
+    view.innerHTML = `<div class="page-head"><h1 class="page-title">${esc(label)}</h1><div class="breadcrumb">${esc(crumb)}</div></div>` + (VIEWS[v] ? VIEWS[v]() : '<div class="empty">Tidak tersedia</div>');
+    view.classList.remove('v-anim'); void view.offsetWidth; view.classList.add('v-anim');
     if (VIEWS[v + '_bind']) VIEWS[v + '_bind']();
     checkDriverNotify(); startAutoGPS();
   }
-  $('#btnMenu').onclick = () => { const sb = $('.sidebar'); sb.classList.toggle('open'); if (sb.classList.contains('open')) makeScrim(); else closeScrim(); };
+  $('#btnMenu').onclick = () => {
+    const sb = $('.sidebar');
+    if (window.matchMedia('(max-width:900px)').matches) { sb.classList.toggle('open'); if (sb.classList.contains('open')) makeScrim(); else closeScrim(); }
+    else $('.shell').classList.toggle('side-collapsed');
+  };
+  /* Refresh: shimmer 500ms lalu data tampil lagi */
+  $('#btnRefresh').onclick = () => { const v = $('#view'); v.classList.add('shimmer'); setTimeout(() => { v.classList.remove('shimmer'); go(CUR); }, 500); };
+  /* Ripple halus + scale saat klik tombol/kartu (CSS transform saja) */
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target.closest && e.target.closest('.btn,.btn-primary,.quick-item,.kpi,.nav-item');
+    if (!t) return;
+    const r = document.createElement('span'); r.className = 'ripple';
+    const rect = t.getBoundingClientRect(); const sz = Math.max(rect.width, rect.height);
+    r.style.width = r.style.height = sz + 'px'; r.style.left = (e.clientX - rect.left - sz / 2) + 'px'; r.style.top = (e.clientY - rect.top - sz / 2) + 'px';
+    t.appendChild(r); setTimeout(() => r.remove(), 550);
+  });
   function makeScrim() { if (!$('.scrim')) { const d = document.createElement('div'); d.className = 'scrim'; d.onclick = () => { $('.sidebar').classList.remove('open'); closeScrim(); }; $('.shell').appendChild(d); } }
   function closeScrim() { $('.scrim')?.remove(); }
   /* HP: geser kiri pada sidebar untuk menutup menu */
@@ -348,13 +376,14 @@
     const quick = isDriver()
       ? [['myjobs', '🧑‍✈️', 'Tugas Saya'], ['sj', '🚚', 'Surat Jalan'], ['tracking', '📍', 'Lacak Armada'], ['orders', '📦', 'Pesanan']]
       : [['orders', '📦', 'Pesanan'], ['dispatch', '🧑‍✈️', 'Penugasan'], ['sj', '🚚', 'Surat Jalan'], ['invoices', '🧾', 'Invoice']];
-    const quickHtml = `<div class="quick-grid">${quick.map(([v, ic, l]) => `<button class="quick-item" data-go="${v}"><span class="q-ico">${ic}</span><span class="q-lbl">${l}</span></button>`).join('')}</div>`;
+    const quickHtml = `<div class="quick-grid rise" style="animation-delay:.5s">${quick.map(([v, ic, l]) => `<button class="quick-item" data-go="${v}"><span class="q-ico">${ic}</span><span class="q-lbl">${l}</span></button>`).join('')}</div>`;
     /* ===== DESAIN FINAL DASHBOARD (tampilan saja — rumus angka di atas tidak berubah) =====
        Banner navy 1x + 4 kartu atas + 4 kartu bawah + 4 tombol cepat + Pengiriman Terbaru (card list).
-       Tidak ada card ganda / angka muncul 2x. */
-    const kpiCard = (lbl, val, sub, valStyle) => `<div class="kpi"><div class="lbl">${lbl}</div><div class="val"${valStyle ? ` style="${valStyle}"` : ''}>${val}</div><div class="sub">${sub}</div></div>`;
+       Animasi: rise stagger 80ms + count-up 600ms (data-cu). */
+    let kpiI = 0;
+    const kpiCard = (lbl, val, sub, valStyle, raw, prefix) => { const d = (1 + kpiI++) * 80; return `<div class="kpi rise" style="animation-delay:${d}ms"><div class="lbl">${lbl}</div><div class="val"${valStyle ? ` style="${valStyle}"` : ''}${raw !== undefined ? ` data-cu="${raw}" data-prefix="${prefix || ''}"` : ''}>${val}</div><div class="sub">${sub}</div></div>`; };
     const latestSj = (isDriver() ? S.sj.filter(s => s.driverId === USER.id) : sjOk).slice(-5).reverse();
-    const latestCards = `<div class="card" style="margin-top:14px"><div class="section-title">Pengiriman Terbaru</div><div class="rec-list">${latestSj.map(s => `
+    const latestCards = `<div class="card rise" style="margin-top:14px;animation-delay:.58s"><div class="section-title">Pengiriman Terbaru</div><div class="rec-list">${latestSj.map(s => `
       <div class="rec-card">
         <div class="rec-head"><div><strong>${esc(s.no)}</strong><div class="muted">${fmtDate(s.date)} · ${esc(custName(s.customerId))} · Ref ${esc(sjSI(s) || '-')}</div></div>${badge(STATUS.sj, s.status)}</div>
         <div class="rec-body">
@@ -367,34 +396,34 @@
     let kpis = '';
     if (isAdmin() || isOwner()) {
       kpis = `<div class="grid g4" style="margin-top:14px">
-        ${kpiCard('Total Pengiriman', totalKirim, now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) + ' · ' + sjBln.length + ' bulan ini')}
-        ${kpiCard('Dalam Perjalanan', activeSj, 'pengiriman aktif', 'color:var(--orange)')}
-        ${kpiCard('Terkirim', terkirim, 'selesai / terkirim')}
-        ${kpiCard('Omzet Bulan Berjalan', rp(omzetBln), sjBln.length + ' pengiriman')}
+        ${kpiCard('Total Pengiriman', totalKirim, now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) + ' · ' + sjBln.length + ' bulan ini', '', totalKirim)}
+        ${kpiCard('Dalam Perjalanan', activeSj, 'pengiriman aktif', 'color:var(--orange)', activeSj)}
+        ${kpiCard('Terkirim', terkirim, 'selesai / terkirim', '', terkirim)}
+        ${kpiCard('Omzet Bulan Berjalan', rp(omzetBln), sjBln.length + ' pengiriman', '', omzetBln, 'Rp ')}
       </div>
       <div class="grid g4" style="margin-top:14px">
-        ${kpiCard('Omzet Tahun Berjalan', rp(omzetThn), 'Tahun ' + y + ' · ' + sjThn.length + ' pengiriman')}
-        ${kpiCard('Invoice', inv.length, inv.filter(i => i.status !== 'lunas').length + ' belum lunas')}
-        ${kpiCard('Laba Bulan Ini', rp(omzetBln - biayaBln), 'Biaya: ' + rp(biayaBln))}
-        ${kpiCard('Piutang Belum Lunas', rp(piutang), inv.filter(i => i.status !== 'lunas').length + ' faktur', 'color:var(--orange)')}
+        ${kpiCard('Omzet Tahun Berjalan', rp(omzetThn), 'Tahun ' + y + ' · ' + sjThn.length + ' pengiriman', '', omzetThn, 'Rp ')}
+        ${kpiCard('Invoice', inv.length, inv.filter(i => i.status !== 'lunas').length + ' belum lunas', '', inv.length)}
+        ${kpiCard('Laba Bulan Ini', rp(omzetBln - biayaBln), 'Biaya: ' + rp(biayaBln), '', omzetBln - biayaBln, 'Rp ')}
+        ${kpiCard('Piutang Belum Lunas', rp(piutang), inv.filter(i => i.status !== 'lunas').length + ' faktur', 'color:var(--orange)', piutang, 'Rp ')}
       </div>`;
     } else if (isStaff()) {
       kpis = `<div class="grid g4" style="margin-top:14px">
-        ${kpiCard('Pesanan Baru Hari Ini', baruHariIni, now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }))}
-        ${kpiCard('Menunggu Driver', tungguDriver, 'belum ditugaskan', 'color:var(--orange)')}
-        ${kpiCard('Dalam Perjalanan', activeSj, 'pengiriman aktif')}
-        ${kpiCard('Selesai Hari Ini', selesaiHariIni, 'terkirim hari ini')}
+        ${kpiCard('Pesanan Baru Hari Ini', baruHariIni, now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }), '', baruHariIni)}
+        ${kpiCard('Menunggu Driver', tungguDriver, 'belum ditugaskan', 'color:var(--orange)', tungguDriver)}
+        ${kpiCard('Dalam Perjalanan', activeSj, 'pengiriman aktif', '', activeSj)}
+        ${kpiCard('Selesai Hari Ini', selesaiHariIni, 'terkirim hari ini', '', selesaiHariIni)}
       </div>`;
     } else {
       const myActiveSj = S.sj.filter(s => s.driverId === USER.id && s.status !== 'selesai' && s.status !== 'batal').length;
       kpis = `<div class="grid g4" style="margin-top:14px">
-        ${kpiCard('Tugas Aktif Saya', myJobs, 'penugasan belum selesai')}
-        ${kpiCard('Menunggu Konfirmasi', newJobs.length, 'segera konfirmasi', 'color:var(--orange)')}
-        ${kpiCard('Surat Jalan Aktif', myActiveSj, 'dalam perjalanan')}
-        ${kpiCard('Selesai Bulan Ini', doneBln, 'terkirim bulan ini')}
+        ${kpiCard('Tugas Aktif Saya', myJobs, 'penugasan belum selesai', '', myJobs)}
+        ${kpiCard('Menunggu Konfirmasi', newJobs.length, 'segera konfirmasi', 'color:var(--orange)', newJobs.length)}
+        ${kpiCard('Surat Jalan Aktif', myActiveSj, 'dalam perjalanan', '', myActiveSj)}
+        ${kpiCard('Selesai Bulan Ini', doneBln, 'terkirim bulan ini', '', doneBln)}
       </div>`;
     }
-    return `<div class="dash-hero">
+    return `<div class="dash-hero rise">
       <div><div class="dh-greet">Selamat Datang, ${firstName}</div><div class="dh-sub">${isDriver() ? 'Pantau kiriman Anda hari ini.' : 'PT Abadi Transport Nusindo · ' + now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
     </div>
     ${newJobs.length ? `<div class="card" style="margin-top:14px;border-left:4px solid var(--orange);display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div style="font-size:24px">🔔</div><div><strong style="color:var(--orange)">Penugasan baru untuk Anda!</strong><br><span class="muted">${newJobs.map(d => esc(d.no)).join(', ')} — segera konfirmasi agar surat jalan dibuat otomatis.</span></div><div style="flex:1"></div><button class="btn btn-orange" id="dashGoJobs">Konfirmasi Sekarang →</button></div>` : ''}
@@ -406,7 +435,17 @@
     const j = $('#dashGoJobs'); if (j) j.onclick = () => go('myjobs');
     $$('#view [data-go]').forEach(x => x.onclick = () => go(x.dataset.go));
     $$('#view [data-view]').forEach(b => b.onclick = () => sjDetail(b.dataset.view));
+    countUps();
   };
+  /* Count-up angka KPI 0 → nilai asli, 600ms (tampilan saja, data tidak berubah) */
+  function countUps() {
+    $$('#view [data-cu]').forEach(el => {
+      const target = Number(el.dataset.cu) || 0, prefix = el.dataset.prefix || '';
+      const t0 = performance.now(), dur = 600;
+      const step = (t) => { const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = prefix + Math.round(target * e).toLocaleString('id-ID'); if (p < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
+  }
 
   /* ===================== PESANAN ===================== */
   let ORD_TAB = 'aktif';
@@ -1218,10 +1257,10 @@
     const custOpts = S.customers.map(c => `<option value="${c.id}" ${c.id === row.customerId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     modal(!row.name ? 'Tambah Rute / Ongkir Baru' : 'Edit Rute / Ongkir — ' + row.name, `
     <div class="field"><label>[1] Nama Rute * (wajib)</label><input id="r_name" value="${esc(row.name || '')}" placeholder="mis. DEPO MENGWI / TOKO KARYA ANUGERAH LOMBOK"></div>
-    <div class="card" style="background:#f7f9fc;margin-bottom:10px"><strong style="font-size:13px">[2] Asal Muat (opsional — kosong = default Pabrik Terara)</strong>
+    <div class="form-sec"><div class="form-sec-title">[2] Asal Muat (opsional — kosong = default Pabrik Terara)</div>
       ${wpHtml('ra', 'Cari desa / toko asal…')}
       <div class="field"><label>Teks Asal Lengkap</label><input id="r_origin" value="${esc(row.origin || DEFAULT_ORIGIN)}"></div></div>
-    <div class="card" style="background:#f7f9fc;margin-bottom:10px"><strong style="font-size:13px">[3] Tujuan Pengiriman (opsional — kosong = pakai Nama Rute)</strong>
+    <div class="form-sec"><div class="form-sec-title">[3] Tujuan Pengiriman (opsional — kosong = pakai Nama Rute)</div>
       ${wpHtml('rt', 'Cari desa / tujuan… mis. MENGWI')}
       <div class="field"><label>Teks Tujuan Lengkap</label><input id="r_dest" value="${esc(row.dest || '')}" placeholder="mis. DEPO MENGWI, Mengwi, Badung, Bali"></div></div>
     <div class="field"><label>[4] Zona (otomatis dari Provinsi Asal &amp; Tujuan)</label><input id="r_zona" value="${esc(row.zona || '')}" readonly style="background:#f4f7fb"></div>
@@ -2112,12 +2151,187 @@
     const cur = Array.isArray(u.perms) ? u.perms : [];
     modal('Atur Izin Akses — ' + u.name, `
       <p class="muted" style="margin-bottom:10px">Centang modul yang boleh diakses ${esc(u.name)}. Perubahan berlaku saat pengguna login ulang. <strong>Laporan Keuangan (Laba Rugi/Neraca) hanya untuk Admin 1 &amp; Owner</strong> — tidak dapat diizinkan ke admin terbatas.</p>
-      <div class="grid g2">${NAV_ADMIN.filter(([id]) => id !== 'reports').map(([id, l]) => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="pm" value="${id}" style="width:auto" ${cur.includes(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+      <div class="grid g2">${NAV_ADMIN.filter(([id]) => !['reports', 'romset', 'rkeu'].includes(id)).map(([id, l]) => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="pm" value="${id}" style="width:auto" ${cur.includes(id) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan Izin</button></div>`, () => {
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => { u.perms = $$('.pm:checked').map(c => c.value); save(); closeModal(); go('settings'); toast('Izin ' + u.name + ' disimpan'); };
     });
   }
+
+  /* ===================== LAPORAN PERIODE (ala SPS CMC — data asli ASI, tanpa dummy) ===================== */
+  const dmy = (iso) => iso ? String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7) + '/' + String(iso).slice(0, 4) : '-';
+  const RPT = {
+    omset: { from: today().slice(0, 7) + '-01', to: today(), mode: 'terkirim', rows: null, search: '' },
+    keu: { from: today().slice(0, 7) + '-01', to: today(), mode: 'laba', rows: null, search: '' }
+  };
+  const OMSET_COLS = ['Tanggal', 'No SI', 'Customer', 'Rute (Asal → Tujuan)', 'Kendaraan', 'Berat (Ton)', 'Ongkos (Rp)', 'Status'];
+  const KEU_COLS = ['Tanggal', 'Keterangan', 'Kategori', 'Masuk (Rp)', 'Keluar (Rp)', 'Saldo (Rp)'];
+  /* Baris laporan omzet: dari Surat Jalan asli (kecuali batal), filter periode + jenis */
+  function romsetRows(from, to, mode) {
+    let list = S.sj.filter(s => s.status !== 'batal' && s.date >= from && s.date <= to);
+    if (mode === 'terkirim') list = list.filter(s => s.status === 'selesai');
+    if (mode === 'belum') list = list.filter(s => s.status !== 'selesai');
+    return list.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).map(s => {
+      const o = orderOfSJ(s); const a = armadaByCode(s.armada);
+      return { date: s.date, si: sjSI(s) || s.ref || '-', cust: custName(s.customerId), rute: (s.origin || '-') + ' → ' + (s.dest || '-'), kend: s.armada ? s.armada + (a ? ' ' + a.maxTon + ' Ton' : '') : '-', berat: parseTons(o?.qty || s.cargo), ongkos: Number(s.ongkos) || 0, status: s.status === 'selesai' ? 'Terkirim' : (STATUS.sj[s.status] || [s.status])[0] };
+    });
+  }
+  /* Baris laporan keuangan: Masuk = omzet SJ, Keluar = biaya operasional/beban (data asli) */
+  function rkeuRows(from, to, mode) {
+    const om = S.sj.filter(s => s.status !== 'batal' && s.date >= from && s.date <= to).map(s => ({ date: s.date, ket: 'Omset kirim ' + (s.no || '') + ' — ' + (s.dest || '') + ' (' + custName(s.customerId) + ')', kat: 'Omset', masuk: Number(s.ongkos) || 0, keluar: 0 }));
+    const ex = S.expenses.filter(e => e.date >= from && e.date <= to).map(e => ({ date: e.date, ket: (e.category || 'Biaya') + (e.note ? ' — ' + e.note : ''), kat: expJenis(e) === 'panjang' ? 'Beban Jangka Panjang' : 'Biaya Operasional', masuk: 0, keluar: Number(e.amount) || 0 }));
+    let rows = mode === 'omset' ? om : mode === 'biaya' ? ex : om.concat(ex);
+    rows.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    if (mode === 'laba') {
+      const m = om.reduce((a, r) => a + r.masuk, 0), k = ex.reduce((a, r) => a + r.keluar, 0);
+      rows = [
+        { date: to, ket: 'Total Omset (Masuk)', kat: 'Omset', masuk: m, keluar: 0 },
+        { date: to, ket: 'Total Biaya & Beban (Keluar)', kat: 'Biaya', masuk: 0, keluar: k },
+        { date: to, ket: 'Laba Bersih (Masuk − Keluar)', kat: 'Laba', masuk: m - k, keluar: 0 }
+      ];
+    }
+    let saldo = 0; rows.forEach(r => { saldo += r.masuk - r.keluar; r.saldo = saldo; });
+    return rows;
+  }
+  /* Kalender "Pilih Tanggal" (DD/MM/YYYY, bulan digeser < >, Batal / Oke) */
+  function openCal(curISO, cb) {
+    const base = curISO ? new Date(curISO + 'T00:00:00') : new Date();
+    const ym = { y: base.getFullYear(), m: base.getMonth() };
+    let sel = curISO || null;
+    const render = () => {
+      const first = new Date(ym.y, ym.m, 1);
+      const startDow = first.getDay();
+      const days = new Date(ym.y, ym.m + 1, 0).getDate();
+      $('#calTitle').textContent = first.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+      let cells = '';
+      for (let i = 0; i < startDow; i++) cells += '<span class="cal-cell empty"></span>';
+      for (let d = 1; d <= days; d++) { const iso = `${ym.y}-${String(ym.m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; cells += `<button type="button" class="cal-cell${iso === sel ? ' sel' : ''}" data-d="${iso}">${d}</button>`; }
+      $('#calGrid').innerHTML = cells;
+      $$('#calGrid .cal-cell[data-d]').forEach(b => b.onclick = () => { sel = b.dataset.d; render(); });
+    };
+    modal('Pilih Tanggal', `
+      <div class="cal">
+        <div class="cal-head"><button class="btn btn-sm" id="calPrev" type="button">‹</button><strong id="calTitle"></strong><button class="btn btn-sm" id="calNext" type="button">›</button></div>
+        <div class="cal-dow"><span>M</span><span>S</span><span>S</span><span>R</span><span>K</span><span>J</span><span>S</span></div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="form-actions"><button class="btn" id="calCancel" type="button">Batal</button><button class="btn btn-navy" id="calOk" type="button">Oke</button></div>
+      </div>`, () => {
+      render();
+      $('#calPrev').onclick = () => { ym.m--; if (ym.m < 0) { ym.m = 11; ym.y--; } render(); };
+      $('#calNext').onclick = () => { ym.m++; if (ym.m > 11) { ym.m = 0; ym.y++; } render(); };
+      $('#calCancel').onclick = closeModal;
+      $('#calOk').onclick = () => { if (!sel) return toast('Pilih tanggal dulu', true); closeModal(); cb(sel); };
+    });
+  }
+  const calField = (id, iso) => `<input id="${id}" class="cal-input" readonly value="${dmy(iso)}" data-iso="${iso}">`;
+  function bindCal(id) { $('#' + id).onclick = () => openCal($('#' + id).dataset.iso, (iso) => { $('#' + id).dataset.iso = iso; $('#' + id).value = dmy(iso); }); }
+  const rptDisp = (kind, r) => kind === 'omset' ? [dmy(r.date), r.si, r.cust, r.rute, r.kend, String(r.berat), rp(r.ongkos), r.status] : [dmy(r.date), r.ket, r.kat, rp(r.masuk), rp(r.keluar), rp(r.saldo)];
+  const rptRaw = (kind, r) => kind === 'omset' ? [r.date, r.si, r.cust, r.rute, r.kend, r.berat, r.ongkos, r.status] : [r.date, r.ket, r.kat, r.masuk, r.keluar, r.saldo];
+  function rptTotals(kind, rows) {
+    if (kind === 'omset') { const tB = rows.reduce((a, r) => a + (Number(r.berat) || 0), 0), tO = rows.reduce((a, r) => a + r.ongkos, 0); return { tB, tO, n: rows.length, disp: ['Total', '', '', '', '', String(tB), rp(tO), rows.length + ' pengiriman'], raw: ['Total', '', '', '', '', tB, tO, rows.length] }; }
+    const tM = rows.reduce((a, r) => a + r.masuk, 0), tK = rows.reduce((a, r) => a + r.keluar, 0);
+    return { tM, tK, laba: tM - tK, disp: ['Total', '', '', rp(tM), rp(tK), rp(tM - tK)], raw: ['Total', '', '', tM, tK, tM - tK] };
+  }
+  function rptResultHtml(kind) {
+    const R = RPT[kind]; if (!R.rows) return '';
+    const cols = kind === 'omset' ? OMSET_COLS : KEU_COLS;
+    const q = norm(R.search);
+    const rows = q ? R.rows.filter(r => rptDisp(kind, r).some(c => norm(c).includes(q))) : R.rows;
+    const T = rptTotals(kind, R.rows);
+    return `<div class="card rpt-result rise">
+      <div class="rpt-bar">
+        <div class="row-actions">
+          <button class="btn btn-util" data-x="copy">Copy</button><button class="btn btn-util" data-x="csv">CSV</button><button class="btn btn-util" data-x="excel">Excel</button><button class="btn btn-util" data-x="pdf">PDF</button><button class="btn btn-util" data-x="print">Print</button>
+        </div>
+        <div class="spacer"></div>
+        <label class="rpt-search">Search: <input id="rptSearch" value="${esc(R.search)}" placeholder="Cari No SI / rute / customer…"></label>
+      </div>
+      <div class="tbl-wrap"><table class="rpt-table"><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(r => `<tr>${rptDisp(kind, r).map((c, i) => `<td${(kind === 'omset' && (i === 5 || i === 6)) || (kind === 'keu' && i >= 3) ? ' class="money right"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}"><div class="empty">Tidak ada data pada periode ini</div></td></tr>`}</tbody></table></div>
+      <div class="rpt-totals">${kind === 'omset' ? `Total Berat: <strong>${T.tB} Ton</strong> &nbsp;·&nbsp; Total Omset: <strong>${rp(T.tO)}</strong> &nbsp;·&nbsp; Total Pengiriman: <strong>${T.n}</strong>` : `Total Masuk: <strong>${rp(T.tM)}</strong> &nbsp;·&nbsp; Total Keluar: <strong>${rp(T.tK)}</strong> &nbsp;·&nbsp; Laba Bersih: <strong>${rp(T.laba)}</strong>`}<span class="muted"> (periode ${dmy(R.from)} s/d ${dmy(R.to)})</span></div>
+    </div>`;
+  }
+  function rptBindResult(kind) {
+    const R = RPT[kind];
+    const s = $('#rptSearch'); if (s) s.oninput = () => { R.search = s.value; const res = $('#rptResult'); res.innerHTML = rptResultHtml(kind); rptBindResult(kind); const ns = $('#rptSearch'); ns.focus(); ns.setSelectionRange(ns.value.length, ns.value.length); };
+    $$('#rptResult [data-x]').forEach(b => b.onclick = () => rptExport(kind, b.dataset.x));
+  }
+  function rptExport(kind, how) {
+    const R = RPT[kind]; if (!R.rows) return toast('Klik View dulu', true);
+    const cols = kind === 'omset' ? OMSET_COLS : KEU_COLS;
+    const disp = R.rows.map(r => rptDisp(kind, r));
+    const raw = R.rows.map(r => rptRaw(kind, r));
+    const T = rptTotals(kind, R.rows);
+    const title = kind === 'omset' ? 'LAPORAN OMSET' : 'LAPORAN KEUANGAN';
+    const per = `Periode ${dmy(R.from)} s/d ${dmy(R.to)} · ${S.company.name}`;
+    const fname = `laporan-${kind === 'omset' ? 'omset' : 'keuangan'}-${R.from}-sd-${R.to}`;
+    if (how === 'copy') {
+      const txt = [cols, ...disp, T.disp].map(r => r.join('\t')).join('\n');
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Laporan disalin ke clipboard')).catch(() => { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Laporan disalin ke clipboard'); });
+      return;
+    }
+    if (how === 'csv') {
+      const csv = [cols, ...disp, T.disp].map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); a.download = fname + '.csv'; a.click(); toast('CSV diunduh'); return;
+    }
+    if (how === 'excel') {
+      const wb = XLSX.utils.book_new();
+      const aoa = [[title], [per], ['Dicetak', today()], [], cols, ...raw, T.raw];
+      const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = cols.map((_, ci) => ({ wch: Math.min(42, Math.max(12, ...aoa.map(r => String(r[ci] ?? '').length + 2))) }));
+      XLSX.utils.book_append_sheet(wb, ws, kind === 'omset' ? 'Omset' : 'Keuangan');
+      XLSX.writeFile(wb, fname + '.xlsx'); toast('Excel diunduh — isi sama dengan tabel'); return;
+    }
+    if (how === 'pdf') {
+      const doc = new jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      doc.setFontSize(13); doc.setFont('helvetica', 'bold'); doc.text(title, 14, 14);
+      doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.text(per, 14, 20); doc.text('Dicetak: ' + dmy(today()), 14, 25);
+      doc.autoTable({ startY: 29, head: [cols], body: disp, foot: [T.disp], styles: { fontSize: 8, cellPadding: 2 }, headStyles: { fillColor: [30, 58, 95] }, footStyles: { fillColor: [245, 247, 250], textColor: [26, 26, 26], fontStyle: 'bold' } });
+      doc.save(fname + '.pdf'); toast('PDF diunduh'); return;
+    }
+    if (how === 'print') {
+      const c = S.company;
+      $('#printArea').innerHTML = `<div class="sj-doc">
+        <div class="sj-head"><img class="print-logo" src="icons/logo-atn.jpg" alt=""><div><div class="co">${esc(c.name)}</div><div class="addr">${esc(c.address)}<br>Telp/HP: ${esc(c.phone)} · NPWP: ${esc(c.npwp)}</div></div></div>
+        <div class="sj-title">${title}</div>
+        <div class="sj-meta"><div>Periode: <strong>${dmy(R.from)} s/d ${dmy(R.to)}</strong></div><div>Dicetak: ${dmy(today())}</div></div>
+        <table class="sj-table"><tr>${cols.map(x => `<th>${x}</th>`).join('')}</tr>
+        ${disp.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}">Tidak ada data pada periode ini</td></tr>`}
+        <tr><td colspan="${cols.length - (kind === 'omset' ? 3 : 3)}"><strong>Total</strong></td>${kind === 'omset' ? `<td><strong>${T.tB}</strong></td><td><strong>${rp(T.tO)}</strong></td><td><strong>${T.n}</strong></td>` : `<td><strong>${rp(T.tM)}</strong></td><td><strong>${rp(T.tK)}</strong></td><td><strong>${rp(T.laba)}</strong></td>`}</tr></table>
+        <div class="sj-sign"><div class="box">Mengetahui<div class="line">(        )</div></div><div class="box">Dibuat oleh<div class="line">${esc(USER.name)}</div></div></div></div>`;
+      const _im = $('#printArea .print-logo'); if (_im && !_im.complete) _im.onload = _im.onerror = () => window.print(); else window.print();
+    }
+  }
+  function reportView(kind) {
+    const R = RPT[kind];
+    const radios = kind === 'omset'
+      ? [['semua', 'Semua Omset'], ['terkirim', 'Omset Terkirim Saja'], ['belum', 'Omset Belum Terkirim']]
+      : [['semua', 'Semua (Omset + Biaya + Laba)'], ['omset', 'Omset Saja'], ['biaya', 'Biaya Operasional Saja'], ['laba', 'Laba / Rugi Saja']];
+    return `<div class="card rpt-filter">
+      <div class="grid g2">
+        <div class="field"><label>Kode Cabang</label><select id="rp_cab"><option>PABRIK TERARA - LOMBOK TIMUR</option></select></div>
+        <div class="field"><label>Tanggal Periode</label><div class="rpt-dates">${calField('rp_from', R.from)}<span class="rpt-sd">s/d</span>${calField('rp_to', R.to)}</div></div>
+      </div>
+      <div class="field"><label>Jenis Laporan</label><div class="rpt-radios">${radios.map(([v, l]) => `<label class="rpt-radio"><input type="radio" name="rp_mode" value="${v}" ${R.mode === v ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+      <div class="form-actions"><button class="btn btn-navy" id="rpView">View</button></div>
+    </div>
+    <div id="rptResult">${rptResultHtml(kind)}</div>`;
+  }
+  function reportBind(kind) {
+    bindCal('rp_from'); bindCal('rp_to');
+    $('#rpView').onclick = () => {
+      const R = RPT[kind];
+      const from = $('#rp_from').dataset.iso, to = $('#rp_to').dataset.iso;
+      if (from > to) return toast('Tanggal Dari tidak boleh setelah Tanggal Sampai', true);
+      R.from = from; R.to = to; R.mode = ($('input[name="rp_mode"]:checked') || {}).value || R.mode; R.search = '';
+      R.rows = kind === 'omset' ? romsetRows(from, to, R.mode) : rkeuRows(from, to, R.mode);
+      const res = $('#rptResult'); res.innerHTML = rptResultHtml(kind); rptBindResult(kind);
+    };
+    rptBindResult(kind);
+  }
+  VIEWS.romset = () => reportView('omset');
+  VIEWS.romset_bind = () => reportBind('omset');
+  VIEWS.rkeu = () => reportView('keu');
+  VIEWS.rkeu_bind = () => reportBind('keu');
 
   /* ---------- koneksi & install ---------- */
   let deferredPrompt = null;
@@ -2132,11 +2346,23 @@
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded) return; reloaded = true; location.reload(); });
   }
 
-  /* ---------- boot (online: muat state dari server) ---------- */
+  /* ---------- boot (online: muat state dari server) + splash 1,5 detik ---------- */
+  const BOOT_T0 = Date.now();
+  function afterSplash(fn) {
+    const wait = Math.max(0, 1500 - (Date.now() - BOOT_T0));
+    setTimeout(() => {
+      const sp = $('#splash'); if (!sp) return fn();
+      sp.classList.add('fade');
+      setTimeout(() => { sp.classList.add('hidden'); fn(); }, 450);
+    }, wait);
+  }
   DB.init().then((authed) => {
-    if (authed && S.session && (USER = S.users.find(u => u.id === S.session) || null)) enterApp(); else initLogin();
     conn();
-  }).catch(() => { toast('Gagal terhubung ke server — periksa internet', true); initLogin(); });
+    afterSplash(() => {
+      if (authed && S.session && (USER = S.users.find(u => u.id === S.session) || null)) enterApp();
+      else { $('#login').classList.remove('hidden'); initLogin(); }
+    });
+  }).catch(() => { toast('Gagal terhubung ke server — periksa internet', true); afterSplash(() => { $('#login').classList.remove('hidden'); initLogin(); }); });
 
   /* perubahan dari perangkat lain: segarkan tampilan otomatis (real-time) */
   window.addEventListener('remote-update', () => {

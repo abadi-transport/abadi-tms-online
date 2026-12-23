@@ -3,22 +3,29 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#004282">
-<title>ATN System Informasi (ASI) — PT Abadi Transport Nusindo Online</title>
+<meta name="theme-color" content="#1E3A5F">
+<title>ASI — Abadi Sistem Informasi | PT Abadi Transport Nusindo</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/logo-atn.jpg" type="image/jpeg">
 <link rel="apple-touch-icon" href="icons/logo-atn.jpg">
-<link rel="stylesheet" href="css/styles.css?v=46">
-<link rel="stylesheet" href="js/vendor/leaflet.css?v=46">
+<link rel="stylesheet" href="css/styles.css?v=47">
+<link rel="stylesheet" href="js/vendor/leaflet.css?v=47">
 </head>
 <body>
 <div id="app" class="app">
+  <!-- SPLASH (1,5 detik, fade halus ke Login) -->
+  <section id="splash" class="splash">
+    <img src="icons/logo-atn.jpg" alt="logo ABADI" class="splash-logo">
+    <div class="splash-title">ASI — Abadi Sistem Informasi</div>
+    <div class="splash-sub">PT ABADI TRANSPORT NUSINDO</div>
+  </section>
+
   <!-- LOGIN -->
-  <section id="login" class="login">
+  <section id="login" class="login hidden">
     <div class="login-card">
       <div class="login-brand">
-        <img src="icons/logo-atn.jpg" alt="logo ATN" class="brand-logo">
-        <h1>ATN System Informasi (ASI)</h1>
+        <img src="icons/logo-atn.jpg" alt="logo ABADI" class="brand-logo">
+        <h1>ASI — Abadi Sistem Informasi</h1>
         <p>PT Abadi Transport Nusindo — Sistem Pencatatan Harian Operasional &amp; Ekspedisi</p>
       </div>
       <div id="loginForm" class="login-form">
@@ -28,7 +35,7 @@
         <input id="loginPin" type="password" inputmode="numeric" maxlength="6" placeholder="Masukkan PIN">
         <button id="btnLogin" class="btn-primary">Masuk</button>
         <p class="hint">Aplikasi ONLINE — data terpusat di server, semua perangkat sinkron real-time.</p>
-        <p class="hint"><a href="track.html" style="color:#F37226">📍 Lacak pengiriman (untuk pelanggan, tanpa login)</a></p>
+        <p class="hint"><a href="track.html" style="color:#FF7A00">📍 Lacak pengiriman (untuk pelanggan, tanpa login)</a></p>
       </div>
     </div>
   </section>
@@ -38,20 +45,19 @@
     <aside class="sidebar">
       <div class="side-brand">
         <img src="icons/logo-atn.jpg" alt="">
-        <div><strong>ATN System Informasi (ASI)</strong><small id="roleTag"></small></div>
+        <div><strong>ASI</strong><small id="roleTag"></small></div>
       </div>
       <nav id="nav"></nav>
-      <button id="btnInstall" class="btn-ghost side-logout">📲 Install Aplikasi</button>
-      <button id="btnPin" class="btn-ghost side-logout">Ganti PIN</button>
-      <button id="btnLogout" class="btn-ghost side-logout">Keluar</button>
     </aside>
     <main class="main">
       <header class="topbar">
-        <button id="btnMenu" class="icon-btn">☰</button>
-        <h2 id="pageTitle">Dashboard</h2>
+        <button id="btnMenu" class="icon-btn" title="Buka/tutup menu">☰</button>
+        <img src="icons/logo-atn.jpg" alt="" class="topbar-logo">
+        <div class="topbar-brand"><strong>ASI</strong><small>Abadi Sistem Informasi</small></div>
         <div class="topbar-right">
+          <button id="btnRefresh" class="icon-btn" title="Refresh data">⟳</button>
           <span id="connDot" class="dot online" title="Status koneksi"></span>
-          <span id="userTag"></span>
+          <span class="user-chip"><span class="user-ico">👤</span><span id="userTag"></span></span>
         </div>
       </header>
       <div id="view" class="view"></div>
@@ -60,19 +66,19 @@
 </div>
 
 <div id="printArea"></div>
-<div id="asiCredit">Created by ATN System Informasi (ASI)</div>
+<div id="asiCredit">Created by ASI — Abadi Sistem Informasi</div>
 <div id="toast" class="toast"></div>
 <div id="modal" class="modal hidden"><div class="modal-box"><div class="modal-head"><h3 id="modalTitle"></h3><button id="modalClose" class="icon-btn">✕</button></div><div id="modalBody" class="modal-body"></div></div></div>
 
-<script src="js/master-data.js?v=46"></script>
-<script src="js/wilayah-data.js?v=46"></script>
-<script src="js/wilayah.js?v=46"></script>
-<script src="js/db.js?v=46"></script>
-<script src="js/vendor/xlsx.full.min.js?v=46"></script>
-<script src="js/vendor/jspdf.umd.min.js?v=46"></script>
-<script src="js/vendor/jspdf.plugin.autotable.min.js?v=46"></script>
-<script src="js/vendor/qrcode.js?v=46"></script>
-<script src="js/vendor/leaflet.js?v=46"></script>
-<script src="js/app.js?v=46"></script>
+<script src="js/master-data.js?v=47"></script>
+<script src="js/wilayah-data.js?v=47"></script>
+<script src="js/wilayah.js?v=47"></script>
+<script src="js/db.js?v=47"></script>
+<script src="js/vendor/xlsx.full.min.js?v=47"></script>
+<script src="js/vendor/jspdf.umd.min.js?v=47"></script>
+<script src="js/vendor/jspdf.plugin.autotable.min.js?v=47"></script>
+<script src="js/vendor/qrcode.js?v=47"></script>
+<script src="js/vendor/leaflet.js?v=47"></script>
+<script src="js/app.js?v=47"></script>
 </body>
 </html>
