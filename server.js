@@ -115,6 +115,11 @@ function clientState(user) {
     /* driver hanya menerima penugasan miliknya sendiri */
     out.dispatches = out.dispatches.filter(d => d.driverId === user.id);
   }
+  if (user.role === 'staff') {
+    /* Admin Terbatas: tanpa data keuangan (biaya, hutang, aset, opname, stok, modal) */
+    out.expenses = []; out.debts = []; out.assets = []; out.audits = []; out.stock = [];
+    out.finance = { modal: 0, kasAwal: 0 };
+  }
   return out;
 }
 
@@ -139,10 +144,12 @@ function mergeState(incoming, user, deviceId) {
     const allow = new Set(); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
   } else if (user.role === 'staff') {
+    /* Admin Terbatas: HANYA koleksi operasional — keuangan & pengaturan ditolak di server */
     out = Object.assign({}, state);
-    const perms = Array.isArray(user.perms) ? user.perms : [];
-    if (perms.includes('settings')) out = Object.assign({}, state, inc);
-    else { const allow = new Set(); perms.forEach(p => (PERM_COLLECTIONS[p] || []).forEach(c => allow.add(c))); for (const c of allow) if (c in inc) out[c] = inc[c]; }
+    const staffPerms = ['orders', 'dispatch', 'sj', 'tracking', 'routes', 'invoices', 'payments'];
+    const allow = new Set(['customers', 'vehicles']);
+    staffPerms.forEach(p => (PERM_COLLECTIONS[p] || []).forEach(c => allow.add(c)));
+    for (const c of allow) if (c in inc) out[c] = inc[c];
   } else { // driver: hanya data tugasnya sendiri
     out = Object.assign({}, state);
     const mineD = new Set(state.dispatches.filter(d => d.driverId === user.id).map(d => d.id));
