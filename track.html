@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#0F2A4D">
+<meta name="theme-color" content="#004282">
 <title>Lacak Pengiriman — PT Abadi Transport Nusindo</title>
 <link rel="icon" href="icons/logo-atn.jpg" type="image/jpeg">
 <link rel="stylesheet" href="js/vendor/leaflet.css?v=31">
 <style>
-  :root { --navy:#0F2A4D; --orange:#FF7A00; --bg:#F4F6F9; --line:#dde3ea; }
+  :root { --navy:#004282; --orange:#F37226; --bg:#f4f6f9; --line:#dde3ea; }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:#1c2733; min-height:100vh; }
   header { background:var(--navy); color:#fff; padding:18px 16px; text-align:center; }
@@ -22,7 +22,7 @@
   button { background:var(--navy); color:#fff; border:0; border-radius:8px; padding:11px 18px; font-size:14px; font-weight:600; cursor:pointer; }
   button.wa { background:#25d366; }
   .badge { display:inline-block; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:600; }
-  .b-prog { background:#ffe8d2; color:#b35400; } .b-done { background:#e6f6ec; color:#1d7a3d; } .b-wait { background:#fff4e5; color:#a05a00; }
+  .b-prog { background:#e8f1fb; color:var(--navy); } .b-done { background:#e6f6ec; color:#1d7a3d; } .b-wait { background:#fff4e5; color:#a05a00; }
   .muted { color:#68788a; font-size:13px; }
   .kv { display:grid; grid-template-columns:110px 1fr; gap:6px 10px; font-size:14px; margin:10px 0; }
   .kv dt { color:#68788a; } .kv dd { font-weight:600; }
@@ -70,7 +70,7 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const STATUS = { jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'], batal:['Dibatalkan','b-wait'] };
+const STATUS = { siap:['Menunggu Muat','b-wait'], jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'], batal:['Dibatalkan','b-wait'] };
 let timer = null, current = '', map = null, layers = null, lastData = null, truck = null, line = null, lastLL = null, raf = null, firstFit = true;
 
 function renderMap(pos) {
