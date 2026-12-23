@@ -1,4 +1,9 @@
 *{box-sizing:border-box;margin:0;padding:0}
+/* ============================================================
+   DESAIN FINAL ASI ATN — DIKUNCI 23 Des 2026 atas perintah Bos.
+   JANGAN ubah tampilan ini tanpa izin Bos. Data & logika terpisah.
+   Palet final: Navy #1E3A5F · Orange #FF7A00 · Putih · Abu #F5F7FA
+   ============================================================ */
 :root{
   --navy:#1E3A5F; --navy-d:#152C49; --orange:#FF7A00; --orange-d:#E56700;
   --bg:#F5F7FA; --card:#fff; --line:#E8ECF1; --text:#1c2430; --muted:#6b7686;
@@ -311,4 +316,56 @@ label{font-size:12px;font-weight:700;color:#4A5568}
   .sh-big{font-size:30px}
   .form-actions{flex-direction:column-reverse}
   .form-actions .btn{width:100%}
+}
+
+/* ============================================================
+   DESAIN FINAL ASI ATN (23 Des 2026) — tampilan saja, data beku.
+   Laptop & HP sama: card list vertikal, sidebar kelompok, 4 warna.
+   ============================================================ */
+
+/* Login: latar navy gelap, card putih radius, tombol oranye */
+.login{background:linear-gradient(160deg,#1E3A5F 0%,#152C49 100%)}
+.login::before{background:rgba(255,122,0,.14)}
+.login-card{border-radius:18px;border-top:4px solid var(--orange)}
+
+/* Banner dashboard: navy, 1x, tanpa ganda */
+.dash-hero{background:linear-gradient(120deg,#1E3A5F,#2A4C77);border-radius:16px;box-shadow:0 6px 18px rgba(30,58,95,.25);color:#fff}
+.dh-greet{font-size:20px;font-weight:800}
+.dh-sub{font-size:13px;opacity:.85}
+
+/* Sidebar: kelompok OPERASIONAL / KEUANGAN / LAINNYA */
+.nav-group{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:rgba(255,255,255,.45);font-weight:700;padding:14px 12px 6px}
+.nav-group:first-child{padding-top:6px}
+
+/* Card list vertikal: 1 card = 1 pesanan / SJ / penugasan (bukan tabel) */
+.rec-list{display:flex;flex-direction:column;gap:10px}
+.rec-card{background:#fff;border:1px solid #E8ECF1;border-radius:14px;padding:14px 16px;box-shadow:0 2px 8px rgba(30,58,95,.05)}
+.rec-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.rec-head strong{font-size:14px;color:var(--navy)}
+.rec-head .muted{font-size:12px;margin-top:2px}
+.rec-body{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;border-top:1px solid #F0F2F6;padding-top:10px}
+.rec-field{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;min-width:0}
+.rec-field span{color:var(--muted);font-size:12px;flex:none}
+.rec-field strong{color:var(--text);font-weight:600;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rec-field strong.money{color:var(--navy);font-weight:800}
+.rec-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;border-top:1px solid #F0F2F6;padding-top:10px}
+
+/* Palet final: badge hanya navy / oranye / abu (tanpa warna baru) */
+.b-done,.b-lunas{background:#E8EEF5;color:#1E3A5F}
+.b-prog{background:rgba(255,122,0,.12);color:#E56700}
+.b-wait{background:#F5F7FA;color:#6b7686}
+.b-cancel,.b-belum{background:#EEF1F5;color:#6b7686}
+
+/* Timeline mengikuti palet final */
+.tl-item.done{border-left-color:var(--navy)}
+.tl-item.done .tl-dot{background:var(--navy);border-color:var(--navy)}
+.tl-item.current .tl-dot{background:var(--orange);border-color:var(--orange);box-shadow:0 0 0 4px rgba(255,122,0,.18)}
+.tl-item.current .tl-label{color:var(--orange)}
+
+/* HP & laptop sama: card list 1 kolom rapi, field menumpuk bila sempit */
+@media(max-width:520px){
+  .rec-body{grid-template-columns:1fr}
+  .rec-field strong{white-space:normal}
+  .rec-head{flex-wrap:wrap}
+  .dh-greet{font-size:17px}
 }
