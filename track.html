@@ -70,7 +70,7 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const STATUS = { siap:['Menunggu Muat','b-wait'], jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'], batal:['Dibatalkan','b-wait'] };
+const STATUS = { jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'], batal:['Dibatalkan','b-wait'] };
 let timer = null, current = '', map = null, layers = null, lastData = null, truck = null, line = null, lastLL = null, raf = null, firstFit = true;
 
 function renderMap(pos) {

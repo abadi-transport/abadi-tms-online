@@ -19,36 +19,13 @@
   const STATUS = {
     order: { baru: ['Baru', 'b-wait'], diproses: ['Diproses', 'b-prog'], menunggu: ['Menunggu Driver', 'b-wait'], jalan: ['Dalam Perjalanan', 'b-prog'], tiba: ['Sampai Tujuan', 'b-prog'], selesai: ['Selesai / Terkirim', 'b-done'], batal: ['Batal', 'b-cancel'] },
     disp: { pending: ['Menunggu', 'b-wait'], diterima: ['Diterima', 'b-prog'], muat: ['Dimuat', 'b-prog'], bongkar: ['Dibongkar', 'b-prog'], selesai: ['Selesai', 'b-done'], batal: ['Dibatalkan', 'b-cancel'] },
-    sj: { siap: ['Menunggu Muat', 'b-wait'], jalan: ['Dalam Perjalanan', 'b-prog'], tiba: ['Tiba/Bongkar', 'b-prog'], selesai: ['Selesai', 'b-done'], batal: ['Dibatalkan', 'b-cancel'] }
+    sj: { jalan: ['Dalam Perjalanan', 'b-prog'], tiba: ['Tiba/Bongkar', 'b-prog'], selesai: ['Selesai', 'b-done'], batal: ['Dibatalkan', 'b-cancel'] }
   };
   const badge = (map, k) => { const v = map[k] || [k, 'b-wait']; return `<span class="badge ${v[1]}">${v[0]}</span>`; };
   /* Urutan status pesanan DIKUNCI — tidak boleh mundur (kecuali Buka Kunci + alasan + audit) */
   const ORDER_RANK = { baru: 0, diproses: 1, menunggu: 2, jalan: 3, tiba: 4, selesai: 5 };
   const orderLocked = (o) => o && o.status === 'selesai';
-  /* 1 SUMBER KEBENARAN = PESANAN: status pesanan otomatis menular ke SJ, Penugasan, Dashboard, Tracking */
-  const ORD_TO_SJ = { baru: 'siap', diproses: 'siap', menunggu: 'siap', jalan: 'jalan', tiba: 'tiba', selesai: 'selesai', batal: 'batal' };
-  const SJ_TO_ORD = { siap: 'menunggu', jalan: 'jalan', tiba: 'tiba', selesai: 'selesai' };
-  const ORD_TO_DISP = { baru: 'pending', diproses: 'pending', menunggu: 'pending', jalan: 'muat', tiba: 'bongkar', selesai: 'selesai', batal: 'batal' };
-  const DISP_RANK = { pending: 0, diterima: 1, muat: 2, bongkar: 3, selesai: 4 };
-  function syncOrderToLinked(o) {
-    if (!o) return;
-    const s = S.sj.find(x => x.orderId === o.id) || S.sj.find(x => x.dispatchId && (S.dispatches.find(d => d.id === x.dispatchId) || {}).orderId === o.id);
-    if (s) {
-      const t = ORD_TO_SJ[o.status] || s.status;
-      if (s.status !== 'batal' || t === 'batal') {
-        s.status = t;
-        if (t === 'tiba' && !s.tibaAt) s.tibaAt = new Date().toISOString();
-        if (t === 'selesai' && !s.doneAt) s.doneAt = new Date().toISOString();
-      }
-    }
-    const d = S.dispatches.find(x => x.orderId === o.id && x.status !== 'batal');
-    if (d) {
-      const t = ORD_TO_DISP[o.status];
-      if (t === 'batal' || t === 'selesai') d.status = t;
-      else if ((DISP_RANK[t] ?? -1) > (DISP_RANK[d.status] ?? -1)) d.status = t;
-    }
-  }
-  function advanceOrder(o, st) { if (!o || o.status === 'batal' || orderLocked(o)) return; if ((ORDER_RANK[st] ?? -1) > (ORDER_RANK[o.status] ?? -1)) { o.status = st; syncOrderToLinked(o); } }
+  function advanceOrder(o, st) { if (!o || o.status === 'batal' || orderLocked(o)) return; if ((ORDER_RANK[st] ?? -1) > (ORDER_RANK[o.status] ?? -1)) o.status = st; }
   const addDays = (dateStr, days) => { const d = new Date(dateStr || today()); d.setDate(d.getDate() + (Number(days) || 0)); return d.toISOString().slice(0, 10); };
   /* Log status & buka kunci (audit) — terpisah dari opname */
   function logStatus(action, ref, reason) { (S.statusLog = S.statusLog || []).push({ id: rid('slog'), ts: new Date().toISOString(), user: USER ? USER.name : 'Sistem', action, ref, reason: reason || '' }); }
@@ -274,33 +251,30 @@
     const now = new Date(), y = now.getFullYear(), m = now.getMonth();
     const inv = S.invoices, exp = S.expenses;
     const sum = (arr, f) => arr.reduce((a, b) => a + (f(b) ? b.amount : 0), 0);
-    /* 1 SUMBER KEBENARAN = PESANAN: semua angka dashboard dihitung dari Pesanan */
-    const ordOk = S.orders.filter(o => o.status !== 'batal');
-    const ordBln = ordOk.filter(o => new Date(o.date).getFullYear() === y && new Date(o.date).getMonth() === m);
-    const ordThn = ordOk.filter(o => new Date(o.date).getFullYear() === y);
-    /* Omzet/Piutang/Laba dari INVOICE yang terhubung ke Pesanan (via Surat Jalan) */
-    const invLinked = inv.filter(i => (i.sjIds || []).some(sid => { const s = find('sj', sid); return s && orderOfSJ(s); }));
-    const invVal = (arr) => arr.reduce((a, b) => a + (Number(b.amount) || 0), 0);
-    const omzetBln = invVal(invLinked.filter(i => new Date(i.date).getFullYear() === y && new Date(i.date).getMonth() === m));
-    const omzetThn = invVal(invLinked.filter(i => new Date(i.date).getFullYear() === y));
+    /* Omzet REAL dari pengiriman (Surat Jalan, kecuali yang dibatalkan) — bukan dari invoice */
+    const sjOk = S.sj.filter(s => s.status !== 'batal');
+    const sjVal = (arr) => arr.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
+    const sjBln = sjOk.filter(s => new Date(s.date).getFullYear() === y && new Date(s.date).getMonth() === m);
+    const sjThn = sjOk.filter(s => new Date(s.date).getFullYear() === y);
+    const omzetBln = sjVal(sjBln), omzetThn = sjVal(sjThn);
     /* Pengiriman yang belum masuk invoice mana pun (belum tertagih) */
-    const uninv = S.sj.filter(s => s.status !== 'batal' && orderOfSJ(s) && !sjInvoices(s.id).length);
-    const uninvVal = uninv.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
-    const piutang = invLinked.filter(i => i.status !== 'lunas').reduce((a, b) => a + (b.total || b.amount), 0);
+    const uninv = sjOk.filter(s => !sjInvoices(s.id).length);
+    const uninvVal = sjVal(uninv);
+    const piutang = inv.filter(i => i.status !== 'lunas').reduce((a, b) => a + b.amount, 0);
     const biayaBln = sum(exp, e => new Date(e.date).getFullYear() === y && new Date(e.date).getMonth() === m);
-    const activeSj = S.orders.filter(o => o.status === 'jalan').length;
+    const activeSj = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').length;
     const myJobs = S.dispatches.filter(d => isDriver() ? (d.driverId === USER.id && d.status !== 'selesai') : d.status === 'pending').length;
     const newJobs = isDriver() ? S.dispatches.filter(d => d.driverId === USER.id && d.status === 'pending') : [];
-    const doneBln = S.orders.filter(o => o.status === 'selesai' && new Date(o.date).getFullYear() === y && new Date(o.date).getMonth() === m).length;
+    const doneBln = S.sj.filter(s => s.status === 'selesai' && new Date(s.date).getFullYear() === y && new Date(s.date).getMonth() === m).length;
     /* Angka operasional khusus Admin Terbatas (tanpa keuangan) */
     const baruHariIni = S.orders.filter(o => o.date === today() && o.status === 'baru').length;
     const tungguDriver = S.orders.filter(o => (o.status === 'baru' || o.status === 'diproses' || o.status === 'menunggu') && !S.dispatches.some(d => d.orderId === o.id && d.status !== 'batal' && d.status !== 'selesai')).length;
-    const selesaiHariIni = S.orders.filter(o => { if (o.status !== 'selesai') return false; const s = S.sj.find(x => x.orderId === o.id); const t = s && s.doneAt ? s.doneAt.slice(0, 10) : o.date; return t === today(); }).length;
+    const selesaiHariIni = S.sj.filter(s => s.status === 'selesai' && (s.doneAt ? s.doneAt.slice(0, 10) === today() : s.date === today())).length;
     const h = now.getHours();
     const greet = h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
     const firstName = esc((USER.name || 'Pengguna').split(' ')[0]);
-    const totalKirim = ordOk.length;
-    const terkirim = S.orders.filter(o => o.status === 'selesai').length;
+    const totalKirim = sjOk.length;
+    const terkirim = S.sj.filter(s => s.status === 'selesai').length;
     /* Aksi cepat ala aplikasi */
     const quick = isDriver()
       ? [['myjobs', '🧑‍✈️', 'Tugas Saya'], ['sj', '🚚', 'Surat Jalan'], ['tracking', '📍', 'Lacak Armada'], ['orders', '📦', 'Pesanan']]
@@ -311,12 +285,12 @@
       ? `<div class="stat-hero"><div class="sh-main"><div class="sh-lbl">Tugas Aktif Saya</div><div class="sh-big">${myJobs}</div><div class="sh-sub">penugasan belum selesai</div></div><div class="sh-side"><div><div class="sh-num">${newJobs.length}</div><div class="sh-cap">Menunggu Konfirmasi</div></div><div><div class="sh-num">${doneBln}</div><div class="sh-cap">Selesai Bulan Ini</div></div></div></div>`
       : isStaff()
       ? `<div class="stat-hero"><div class="sh-main"><div class="sh-lbl">Pesanan Baru Hari Ini</div><div class="sh-big">${baruHariIni}</div><div class="sh-sub">${now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div><div class="sh-side"><div><div class="sh-num">${tungguDriver}</div><div class="sh-cap">Menunggu Driver</div></div><div><div class="sh-num">${activeSj}</div><div class="sh-cap">Dalam Perjalanan</div></div></div></div>`
-      : `<div class="stat-hero"><div class="sh-main"><div class="sh-lbl">Total Pengiriman</div><div class="sh-big">${totalKirim}</div><div class="sh-sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${ordBln.length} pengiriman bulan ini</div></div><div class="sh-side"><div><div class="sh-num">${activeSj}</div><div class="sh-cap">Dalam Perjalanan</div></div><div><div class="sh-num">${terkirim}</div><div class="sh-cap">Terkirim</div></div></div></div>`;
-    /* KPI keuangan (admin/owner) — dari invoice yang terhubung ke Pesanan */
+      : `<div class="stat-hero"><div class="sh-main"><div class="sh-lbl">Total Pengiriman</div><div class="sh-big">${totalKirim}</div><div class="sh-sub">${now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} · ${sjBln.length} pengiriman bulan ini</div></div><div class="sh-side"><div><div class="sh-num">${activeSj}</div><div class="sh-cap">Dalam Perjalanan</div></div><div><div class="sh-num">${terkirim}</div><div class="sh-cap">Terkirim</div></div></div></div>`;
+    /* KPI keuangan (admin/owner) */
     const finKpis = (isAdmin() || isOwner()) ? `<div class="grid g4" style="margin-top:14px">
-      <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${ordBln.length} pengiriman · ${invLinked.filter(i => new Date(i.date).getFullYear() === y && new Date(i.date).getMonth() === m).length} invoice</div></div>
-      <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y} · ${ordThn.length} pengiriman</div></div>
-      <div class="kpi"><div class="lbl">Piutang Belum Lunas</div><div class="val" style="color:var(--orange)">${rp(piutang)}</div><div class="sub">${invLinked.filter(i => i.status !== 'lunas').length} faktur</div></div>
+      <div class="kpi accent"><div class="lbl">Omzet Bulan Berjalan</div><div class="val">${rp(omzetBln)}</div><div class="sub">${sjBln.length} pengiriman</div></div>
+      <div class="kpi"><div class="lbl">Omzet Tahun Berjalan</div><div class="val">${rp(omzetThn)}</div><div class="sub">Tahun ${y} · ${sjThn.length} pengiriman</div></div>
+      <div class="kpi"><div class="lbl">Piutang Belum Lunas</div><div class="val" style="color:var(--orange)">${rp(piutang)}</div><div class="sub">${inv.filter(i => i.status !== 'lunas').length} faktur</div></div>
       <div class="kpi"><div class="lbl">Laba Bulan Ini</div><div class="val" style="color:var(--ok)">${rp(omzetBln - biayaBln)}</div><div class="sub">Biaya: ${rp(biayaBln)}</div></div>
     </div>
     <div class="card" style="margin-top:14px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-left:4px solid var(--orange)">
@@ -328,8 +302,8 @@
       <div class="kpi"><div class="lbl">Dalam Perjalanan</div><div class="val">${activeSj}</div></div>
       <div class="kpi"><div class="lbl">Selesai Hari Ini</div><div class="val" style="color:var(--ok)">${selesaiHariIni}</div></div>
     </div>` : '');
-    /* Peta lacak pengiriman (preview armada aktif pertama — utamakan yang Dalam Perjalanan) */
-    const firstActive = S.sj.find(s => s.status === 'jalan') || S.sj.find(s => s.status !== 'selesai' && s.status !== 'batal');
+    /* Peta lacak pengiriman (preview armada aktif pertama) */
+    const firstActive = S.sj.find(s => s.status !== 'selesai' && s.status !== 'batal');
     const mapPos = firstActive ? (S.positions[firstActive.id] || []) : [];
     const mapCard = `<div class="card" style="margin-top:14px">
       <div class="section-title">Lacak Pengiriman ${firstActive ? `<button class="btn btn-sm btn-navy" id="dashGoTrack">Buka Tracking →</button>` : ''}</div>
@@ -345,7 +319,7 @@
     ${quickHtml}
     ${finKpis}
     ${mapCard}
-    <div class="card" style="margin-top:14px"><div class="section-title">Pengiriman Terbaru (dari Pesanan)</div>${(() => { const latest = ordOk.filter(o => o.status !== 'selesai').slice(-5).reverse(); return latest.length ? `<div class="tbl-wrap"><table><thead><tr><th>No PO / SI</th><th>Tgl Muat</th><th>Pelanggan</th><th>Tujuan</th><th>Status</th></tr></thead><tbody>${latest.map(o => `<tr><td><strong>${esc(o.si || o.ref)}</strong></td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td><td>${destLabel(o)}</td><td>${badge(STATUS.order, o.status)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Belum ada pengiriman aktif.</div>'; })()}</div>`;
+    <div class="card" style="margin-top:14px"><div class="section-title">Pengiriman Terbaru</div>${sjTable(S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').slice(-5).reverse())}</div>`;
   };
   VIEWS.dashboard_bind = () => {
     const b = $('#dashGoInv'); if (b) b.onclick = () => go('invoices');
@@ -477,7 +451,6 @@
           S.orders[S.orders.findIndex(x => x.id === data.id)] = data;
           const sj = S.sj.find(s => s.orderId === data.id);
           if (sj) { sj.si = si; sj.ref = si; sj.armada = arm; sj.origin = data.origin; sj.dest = data.dest; sj.cargo = (data.cargo || '') + (data.qty ? ' (' + data.qty + ')' : ''); sj.ongkos = ongkos; syncInvoiceFromSJ(sj.id); }
-          syncOrderToLinked(data); /* status pesanan menular ke SJ + Penugasan (1 sumber) */
         }
         save();
         closeModal(); go('orders'); toast(isNew ? 'Pesanan disimpan — No SJ otomatis terbit, muncul di Penugasan Driver' : 'Pesanan tersimpan — SJ & invoice terkait ikut diperbarui');
@@ -516,54 +489,34 @@
     });
   }
 
-  /* ===================== PENUGASAN DRIVER (1 sumber: PESANAN) ===================== */
-  const dispOfOrder = (o) => S.dispatches.find(x => x.orderId === o.id && x.status !== 'batal');
-  VIEWS.dispatch = () => {
-    const list = S.orders.slice().reverse();
-    const aktif = list.filter(o => o.status !== 'batal' && o.status !== 'selesai').length;
-    return `<div class="toolbar"><div class="pill">Sumber: Pesanan / PO · ${aktif} belum selesai</div><div class="spacer"></div><button class="btn btn-navy" id="addDisp">+ Buat Penugasan</button></div>
-    <div class="tbl-wrap"><table><thead><tr><th>No PO / SI</th><th>Tgl Muat</th><th>Tujuan</th><th>Driver</th><th>Plat</th><th>Armada</th><th>Status</th><th></th></tr></thead>
-    <tbody>${list.map(o => {
-      const d = dispOfOrder(o);
-      const drv = d && find('users', d.driverId);
-      const drvName = drv?.name || d?.driverName || '';
-      const plate = (d && vehPlate(d.vehicleId)) || drv?.plate || '';
-      const noDriver = !drvName;
-      const st = noDriver && (ORDER_RANK[o.status] ?? 0) <= ORDER_RANK.menunggu ? 'menunggu' : o.status;
-      return `<tr>
-      <td><strong>${esc(o.si || o.ref)}</strong>${d ? `<br><span class="muted">${esc(d.no)}</span>` : ''}</td><td>${fmtDate(o.date)}</td><td>${destLabel(o)}</td>
-      <td>${drvName ? esc(drvName) + (!d.driverId && d.driverName ? ' <span class="muted">(luar)</span>' : '') : '<span class="muted">— belum ditugaskan —</span>'}</td>
-      <td>${esc(plate || '-')}</td><td>${esc(o.armada || '-')}</td>
-      <td>${badge(STATUS.order, st)}${d && d.lockDevice ? ' <span class="badge b-wait" title="Terkunci di satu perangkat driver">🔒</span>' : ''}</td>
+  /* ===================== PENUGASAN DRIVER ===================== */
+  VIEWS.dispatch = () => `
+    <div class="toolbar"><div class="spacer"></div><button class="btn btn-navy" id="addDisp">+ Buat Penugasan</button></div>
+    <div class="tbl-wrap"><table><thead><tr><th>No. Tugas</th><th>Pesanan</th><th>Tujuan</th><th>Driver</th><th>Armada</th><th>Status</th><th></th></tr></thead>
+    <tbody>${S.dispatches.slice().reverse().map(d => `<tr>
+      <td><strong>${esc(d.no)}</strong></td><td>${esc(orderRef(d.orderId))}</td><td>${esc(find('orders', d.orderId)?.dest || '-')}</td><td>${esc(find('users', d.driverId)?.name || d.driverName || '-')}${!d.driverId && d.driverName ? ' <span class="muted">(luar)</span>' : ''}</td>
+      <td>${esc(vehPlate(d.vehicleId))}</td><td>${badge(STATUS.disp, d.status)}${d.lockDevice ? ' <span class="badge b-wait" title="Terkunci di satu perangkat driver">🔒</span>' : ''}</td>
       <td><div class="row-actions">
-        ${noDriver && o.status !== 'selesai' && o.status !== 'batal' ? `<button class="btn btn-sm btn-orange" data-assign="${o.id}">Tugaskan Driver</button>` : ''}
-        ${d ? `<button class="btn btn-sm" data-edit="${d.id}">Edit</button>` : ''}
-        ${d && d.lockDevice ? `<button class="btn btn-sm" data-unlock="${d.id}">🔓 Otorisasi Perangkat</button>` : ''}
-        ${o.status !== 'selesai' && o.status !== 'batal' ? `<button class="btn btn-sm" data-cancel="${o.id}">Batalkan</button>` : ''}
-        ${d && canDelete() ? `<button class="btn btn-sm btn-danger" data-ddel="${d.id}">Hapus</button>` : ''}</div></td></tr>`;
-    }).join('') || '<tr><td colspan="8"><div class="empty">Belum ada pesanan — buat Pesanan / PO dulu</div></td></tr>'}</tbody></table></div>`;
-  };
+        ${d.status === 'pending' ? `<button class="btn btn-sm btn-navy" data-sj="${d.id}">Buat Surat Jalan</button>` : ''}
+        <button class="btn btn-sm" data-edit="${d.id}">Edit</button>
+        ${d.lockDevice ? `<button class="btn btn-sm" data-unlock="${d.id}">🔓 Otorisasi Perangkat</button>` : ''}
+        ${d.status !== 'selesai' && d.status !== 'batal' ? `<button class="btn btn-sm" data-cancel="${d.id}">Batalkan</button>` : ''}
+        ${canDelete() ? `<button class="btn btn-sm btn-danger" data-ddel="${d.id}">Hapus</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Belum ada penugasan</div></td></tr>'}</tbody></table></div>`;
   const orderRef = (id) => find('orders', id)?.ref || '-';
 
   VIEWS.dispatch_bind = () => {
     $('#addDisp').onclick = () => dispatchForm();
-    $$('#view [data-assign]').forEach(b => b.onclick = () => dispatchForm({ orderId: b.dataset.assign }));
     $$('#view [data-edit]').forEach(b => b.onclick = () => dispatchForm(find('dispatches', b.dataset.edit)));
+    $$('#view [data-sj]').forEach(b => b.onclick = () => { const d = find('dispatches', b.dataset.sj); const ex = S.sj.find(s => s.dispatchId === d.id || s.orderId === d.orderId); sjForm(ex || null, d); });
     $$('#view [data-unlock]').forEach(b => b.onclick = () => {
       if (!confirm('Buka kunci perangkat tugas ini? Perangkat driver berikutnya yang memproses tugas akan mengunci ulang otomatis.')) return;
       const d = find('dispatches', b.dataset.unlock); d.lockDevice = null; d.lockAt = null; save(); go('dispatch'); toast('🔓 Otorisasi dibuka — driver dapat memproses tugas dari perangkat barunya');
     });
-    $$('#view [data-cancel]').forEach(b => b.onclick = () => {
-      if (!confirm('Batalkan pesanan ini? Penugasan driver & surat jalan terkait yang belum selesai IKUT DIBATALKAN otomatis (1 sumber data).')) return;
-      const r = cancelOrderCascade(b.dataset.cancel);
-      save(); go('dispatch'); toast(`Dibatalkan — ${r.nd} penugasan & ${r.ns} surat jalan ikut dibatalkan`);
-    });
+    $$('#view [data-cancel]').forEach(b => b.onclick = () => { if (confirm('Batalkan penugasan ini? Surat jalan terkait yang belum selesai ikut dibatalkan.')) { const d = find('dispatches', b.dataset.cancel); d.status = 'batal'; S.sj.filter(s => s.dispatchId === d.id && s.status !== 'selesai' && s.status !== 'batal').forEach(s => s.status = 'batal'); save(); go('dispatch'); toast('Penugasan & surat jalan terkait dibatalkan'); } });
     $$('#view [data-ddel]').forEach(b => b.onclick = () => {
-      const id = b.dataset.ddel; const d = find('dispatches', id);
-      if (!confirm('Hapus penugasan driver ini? Pesanan & Surat Jalan tetap ada — driver bisa ditugaskan ulang.')) return;
-      S.dispatches = S.dispatches.filter(x => x.id !== id);
-      S.sj.filter(s => s.dispatchId === id).forEach(s => { s.dispatchId = null; s.driverId = ''; s.driverName = ''; s.driverPhone = ''; s.plate = ''; });
-      save(); go('dispatch'); toast('Penugasan dihapus — pesanan tetap ada, silakan tugaskan driver lain');
+      const id = b.dataset.ddel;
+      if (S.sj.some(s => s.dispatchId === id)) return toast('Penugasan sudah punya Surat Jalan — hapus surat jalannya dulu', true);
+      if (confirm('Hapus penugasan ini permanen?')) { S.dispatches = S.dispatches.filter(d => d.id !== id); save(); go('dispatch'); toast('Penugasan dihapus'); }
     });
   };
   function dispatchForm(d = {}) {
@@ -571,7 +524,7 @@
     const orderArmada = (find('orders', d.orderId) || {}).armada || '';
     const drvOpts = (arm, sel) => S.users.filter(u => u.role === 'driver' && (!arm || u.armadaType === arm)).map(u => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name)}${u.armadaType ? ' · ' + u.armadaType : ''}${u.phone ? ' · ' + esc(u.phone) : ''}</option>`).join('');
     modal(isNew ? 'Buat Penugasan Driver' : 'Edit Penugasan', `
-      <div class="field"><label>Pesanan * (hanya yang belum Selesai / belum ditugaskan)</label><select id="f_order">${S.orders.filter(o => ((o.status !== 'selesai' && o.status !== 'batal') && !S.dispatches.some(x => x.orderId === o.id && x.status !== 'batal' && x.status !== 'selesai')) || o.id === d.orderId).map(o => `<option value="${o.id}" ${o.id === d.orderId ? 'selected' : ''}>${esc(o.si || o.ref)} — ${esc(custName(o.customerId))} — ${esc(o.dest)}${o.armada ? ' (' + o.armada + ')' : ''}</option>`).join('') || '<option value="">(tidak ada pesanan yang bisa ditugaskan)</option>'}</select></div>
+      <div class="field"><label>Pesanan * (hanya yang Baru / belum ditugaskan)</label><select id="f_order">${S.orders.filter(o => ((o.status === 'baru' || o.status === 'diproses' || o.status === 'menunggu') && !S.dispatches.some(x => x.orderId === o.id && x.status !== 'batal' && x.status !== 'selesai')) || o.id === d.orderId).map(o => `<option value="${o.id}" ${o.id === d.orderId ? 'selected' : ''}>${esc(o.si || o.ref)} — ${esc(custName(o.customerId))} — ${esc(o.dest)}${o.armada ? ' (' + o.armada + ')' : ''}</option>`).join('') || '<option value="">(tidak ada pesanan baru)</option>'}</select></div>
       <div class="field"><label>Driver ${orderArmada ? '(khusus armada ' + orderArmada + ')' : ''} *</label>
         <div style="display:flex;gap:8px"><select id="f_drv" style="flex:1"><option value="">— Driver luar / tanpa akun —</option>${drvOpts(orderArmada, d.driverId)}</select><button class="btn btn-sm btn-orange" id="mAddDrv" type="button">+ Driver Baru</button></div></div>
       <div class="field"><label>Armada (plat kendaraan)</label><select id="f_veh"><option value="">—</option>${S.vehicles.map(v => `<option value="${v.id}" ${v.id === d.vehicleId ? 'selected' : ''}>${esc(v.plate)}</option>`).join('')}</select></div>
@@ -600,7 +553,7 @@
   function sjForOrder(o) {
     const exist = S.sj.find(s => s.orderId === o.id);
     if (exist) return exist;
-    const s = { id: rid('sj'), no: DB.nextNo('sj', 'SJ-'), orderId: o.id, date: o.date || today(), customerId: o.customerId, custName: custName(o.customerId), ref: o.si || o.ref || '', si: o.si || '', armada: o.armada || '', zona: o.zona || '', origin: o.origin, dest: o.dest, cargo: (o.cargo || '') + (o.qty ? ' (' + o.qty + ')' : ''), plate: '', driverId: '', driverName: '', driverPhone: '', routeId: o.routeId || '', ongkos: Number(o.ongkos) || 0, dispatchId: null, status: ORD_TO_SJ[o.status] || 'siap' };
+    const s = { id: rid('sj'), no: DB.nextNo('sj', 'SJ-'), orderId: o.id, date: o.date || today(), customerId: o.customerId, custName: custName(o.customerId), ref: o.si || o.ref || '', si: o.si || '', armada: o.armada || '', zona: o.zona || '', origin: o.origin, dest: o.dest, cargo: (o.cargo || '') + (o.qty ? ' (' + o.qty + ')' : ''), plate: '', driverId: '', driverName: '', driverPhone: '', routeId: o.routeId || '', ongkos: Number(o.ongkos) || 0, dispatchId: null, status: 'jalan' };
     stamp(s); S.sj.push(s); return s;
   }
   /* ---- Tautkan SJ ke penugasan & isi driver (dipanggil saat penugasan dibuat / driver konfirmasi) ---- */
@@ -695,27 +648,10 @@
   }
   VIEWS.sj = () => {
     const list = isDriver() ? S.sj.filter(s => s.driverId === USER.id) : S.sj;
-    const belum = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal').length;
-    return `<div class="toolbar">${isAdmin() && belum ? `<button class="btn btn-orange" id="bulkDone">✅ Ubah Semua Jadi Terkirim (${belum})</button>` : ''}${!isDriver() ? '<div class="spacer"></div><button class="btn btn-navy" id="addSj">+ Surat Jalan</button>' : ''}</div>` + sjTable(list);
+    return `<div class="toolbar">${!isDriver() ? '<div class="spacer"></div><button class="btn btn-navy" id="addSj">+ Surat Jalan</button>' : ''}</div>` + sjTable(list);
   };
   VIEWS.sj_bind = () => {
     $('#addSj') && ($('#addSj').onclick = () => sjForm());
-    const bulk = $('#bulkDone');
-    if (bulk) bulk.onclick = () => {
-      const targets = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal');
-      if (!targets.length) return toast('Semua surat jalan sudah Terkirim', true);
-      if (!confirm(`Ubah ${targets.length} SJ yang masih Dalam Perjalanan jadi Terkirim?\n\nPesanan, Penugasan, Dashboard ikut berubah juga.`)) return;
-      const ts = new Date().toISOString();
-      targets.forEach(s => {
-        s.status = 'selesai'; s.doneAt = s.doneAt || ts;
-        const o = orderOfSJ(s);
-        if (o && o.status !== 'batal') { o.status = 'selesai'; syncOrderToLinked(o); }
-        const d = s.dispatchId ? find('dispatches', s.dispatchId) : null;
-        if (d && d.status !== 'batal') d.status = 'selesai';
-      });
-      logStatus('ubah-massal', targets.length + ' SJ', `Ubah massal ${targets.length} jadi Terkirim oleh ${USER.name}, ${new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}`);
-      save(); go('sj'); toast(`✅ ${targets.length} SJ jadi Terkirim — Pesanan, Penugasan & Dashboard ikut diperbarui`);
-    };
     $$('#view [data-print]').forEach(b => b.onclick = () => printSJ(b.dataset.print, false));
     $$('#view [data-sjpdf]').forEach(b => b.onclick = () => downloadSJ(b.dataset.sjpdf, false));
     $$('#view [data-printo]').forEach(b => b.onclick = () => printSJ(b.dataset.printo, true));
@@ -751,7 +687,6 @@
       <div class="grid g2"><div class="field"><label>No. HP Driver</label><input id="f_phone" value="${esc(s.driverPhone || find('users', s.driverId || d?.driverId)?.phone || '')}" placeholder="08xx-xxxx-xxxx"></div>
       <div class="field"><label>Rute</label><select id="f_route"><option value="">—</option>${S.routes.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div></div>
       <div class="field"><label>Ongkos Kirim (otomatis dari master tujuan / rute — tidak tampil di driver)</label><input id="f_ongkos" type="number" value="${s.ongkos || destPrice(s.dest || (o ? o.dest : '')) || ''}"></div>
-      ${!isDriver() ? `<div class="field"><label>Status (otomatis mengubah Pesanan, Penugasan &amp; Dashboard)</label><select id="f_st">${(orderLocked(s.id ? orderOfSJ(s) : null) ? ['selesai'] : Object.keys(STATUS.sj)).map(k => `<option value="${k}" ${k === (s.status || 'siap') ? 'selected' : ''}>${STATUS.sj[k][0]}</option>`).join('')}</select></div>` : ''}
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
       $('#f_drvsel').onchange = () => {
         const u = find('users', $('#f_drvsel').value); if (!u) return;
@@ -763,17 +698,10 @@
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => {
         const drvSel = $('#f_drvsel').value;
-        const newSt = isDriver() ? (s.status || 'siap') : ($('#f_st') ? $('#f_st').value : (s.status || 'siap'));
-        const data = Object.assign({}, s, { id: s.id || rid('sj'), no: $('#f_no').value.trim() || s.no || DB.nextNo('sj', 'SJ-'), date: $('#f_date').value, customerId: s.customerId || o?.customerId, custName: $('#f_custn').value, ref: $('#f_ref').value, si: $('#f_ref').value, origin: $('#f_origin').value, dest: $('#f_dest').value, cargo: $('#f_cargo').value, plate: $('#f_plate').value, driverId: drvSel || s.driverId || d?.driverId, driverName: $('#f_driver').value, driverPhone: $('#f_phone').value, routeId: $('#f_route').value, ongkos: Number($('#f_ongkos').value) || 0, dispatchId: d?.id || s.dispatchId, status: newSt });
-        if (isNew) { S.sj.push(data); if (d) { d.status = 'muat'; advanceOrder(find('orders', d.orderId), 'jalan'); } } else S.sj[S.sj.findIndex(x => x.id === data.id)] = data;
-        /* Status SJ menular ke Pesanan (1 sumber) — Pesanan lalu menular ke Penugasan & Dashboard */
-        const ord = orderOfSJ(data);
-        if (ord && !isDriver() && newSt !== (s.status || 'siap')) {
-          if (newSt === 'batal') { if (!orderLocked(ord)) { ord.status = 'batal'; syncOrderToLinked(ord); } }
-          else advanceOrder(ord, SJ_TO_ORD[newSt] || 'jalan');
-        }
+        const data = Object.assign({}, s, { id: s.id || rid('sj'), no: $('#f_no').value.trim() || s.no || DB.nextNo('sj', 'SJ-'), date: $('#f_date').value, customerId: s.customerId || o?.customerId, custName: $('#f_custn').value, ref: $('#f_ref').value, si: $('#f_ref').value, origin: $('#f_origin').value, dest: $('#f_dest').value, cargo: $('#f_cargo').value, plate: $('#f_plate').value, driverId: drvSel || s.driverId || d?.driverId, driverName: $('#f_driver').value, driverPhone: $('#f_phone').value, routeId: $('#f_route').value, ongkos: Number($('#f_ongkos').value) || 0, dispatchId: d?.id || s.dispatchId, status: s.status || 'jalan' });
+        if (isNew) { S.sj.push(data); if (d) { d.status = 'muat'; save(); } } else S.sj[S.sj.findIndex(x => x.id === data.id)] = data;
         const nSync = isNew ? 0 : syncInvoiceFromSJ(data.id);
-        save(); closeModal(); go(isDriver() ? 'myjobs' : 'sj'); toast('Surat jalan tersimpan' + (nSync ? ` — ${nSync} invoice terkait ikut diperbarui` : '') + (ord && newSt !== s.status ? ' — status Pesanan & Dashboard ikut diperbarui' : ''));
+        save(); closeModal(); go(isDriver() ? 'myjobs' : 'sj'); toast('Surat jalan tersimpan' + (nSync ? ` — ${nSync} invoice terkait ikut diperbarui` : ''));
       };
     });
   }

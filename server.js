@@ -138,6 +138,11 @@ function maxCounters(a, b) { const out = Object.assign({}, a); for (const k in (
 function mergeState(incoming, user, deviceId) {
   const inc = JSON.parse(JSON.stringify(incoming || {}));
   delete inc.session;
+  /* Darurat: artefak migrasi v10 (duplikat rusak) ditolak dari klien mana pun */
+  const isM10 = (id) => /^(ord|sj|dsp)_m10_/.test(String(id || ''));
+  if (Array.isArray(inc.orders)) inc.orders = inc.orders.filter(o => !isM10(o.id));
+  if (Array.isArray(inc.sj)) inc.sj = inc.sj.filter(s => !isM10(s.id));
+  if (Array.isArray(inc.dispatches)) inc.dispatches = inc.dispatches.filter(d => !isM10(d.id));
   const lockOkSrv = (d) => !d.lockDevice || d.lockDevice === deviceId;
   let out;
   if (user.role === 'admin') {
@@ -206,40 +211,6 @@ function mergeState(incoming, user, deviceId) {
       return o;
     });
   }
-  /* ===== 1 SUMBER KEBENARAN = PESANAN: sinkron status lintas koleksi di server ===== */
-  const RANK_O = { baru: 0, diproses: 1, menunggu: 2, jalan: 3, tiba: 4, selesai: 5 };
-  const SJ_TO_ORD = { siap: 'menunggu', jalan: 'jalan', tiba: 'tiba', selesai: 'selesai' };
-  const ORD_TO_SJ = { baru: 'siap', diproses: 'siap', menunggu: 'siap', jalan: 'jalan', tiba: 'tiba', selesai: 'selesai', batal: 'batal' };
-  const ORD_TO_DISP = { baru: 'pending', diproses: 'pending', menunggu: 'pending', jalan: 'muat', tiba: 'bongkar', selesai: 'selesai', batal: 'batal' };
-  const RANK_D = { pending: 0, diterima: 1, muat: 2, bongkar: 3, selesai: 4 };
-  const orderOf = (s) => out.orders.find(x => x.id === s.orderId) || out.orders.find(x => x.id === (out.dispatches.find(d => d.id === s.dispatchId) || {}).orderId);
-  /* SJ berubah (mis. driver) -> Pesanan ikut MAJU (tidak boleh mundur) */
-  if (Array.isArray(out.sj)) out.sj.forEach(s => {
-    const old = state.sj.find(x => x.id === s.id);
-    if (!old || old.status === s.status) return;
-    const o = orderOf(s);
-    if (!o || o.status === 'batal' || o.status === 'selesai') return;
-    if (s.status === 'batal') { o.status = 'batal'; return; }
-    const t = SJ_TO_ORD[s.status];
-    if (t && (RANK_O[t] ?? -1) > (RANK_O[o.status] ?? -1)) o.status = t;
-  });
-  /* Pesanan berubah -> SJ & Penugasan ikut (cermin status pesanan) */
-  if (Array.isArray(out.orders)) out.orders.forEach(o => {
-    const old = state.orders.find(x => x.id === o.id);
-    if (!old || old.status === o.status) return;
-    const s = out.sj.find(x => x.orderId === o.id) || out.sj.find(x => x.dispatchId && (out.dispatches.find(d => d.id === x.dispatchId) || {}).orderId === o.id);
-    if (s && (s.status !== 'batal' || o.status === 'batal')) {
-      s.status = ORD_TO_SJ[o.status] || s.status;
-      if (s.status === 'tiba' && !s.tibaAt) s.tibaAt = new Date().toISOString();
-      if (s.status === 'selesai' && !s.doneAt) s.doneAt = new Date().toISOString();
-    }
-    const d = out.dispatches.find(x => x.orderId === o.id && x.status !== 'batal');
-    if (d) {
-      const t = ORD_TO_DISP[o.status];
-      if (t === 'batal' || t === 'selesai') d.status = t;
-      else if ((RANK_D[t] ?? -1) > (RANK_D[d.status] ?? -1)) d.status = t;
-    }
-  });
   // PIN tidak dikirim ke klien — pertahankan PIN tersimpan saat admin menyimpan users
   if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; return u; });
   out.counters = maxCounters(state.counters, inc.counters);
@@ -376,6 +347,11 @@ async function handleApi(req, res, url) {
     if (!b.state || !Array.isArray(b.state.users)) return send(res, 400, { ok: false, error: 'File tidak valid' });
     const base = seed(); const inc = b.state; delete inc._media; delete inc.session;
     for (const k in base) if (!(k in inc)) inc[k] = base[k];
+    /* Darurat: artefak migrasi v10 tidak boleh masuk lewat import */
+    const isM10i = (id) => /^(ord|sj|dsp)_m10_/.test(String(id || ''));
+    if (Array.isArray(inc.orders)) inc.orders = inc.orders.filter(o => !isM10i(o.id));
+    if (Array.isArray(inc.sj)) inc.sj = inc.sj.filter(s => !isM10i(s.id));
+    if (Array.isArray(inc.dispatches)) inc.dispatches = inc.dispatches.filter(d => !isM10i(d.id));
     /* Pesanan Selesai / Terkirim DIKUNCI — import tidak boleh menimpa/mundurkan statusnya */
     if (Array.isArray(inc.orders)) inc.orders = inc.orders.map(o => {
       const old = state.orders.find(x => x.id === o.id);
@@ -490,62 +466,32 @@ function migrate9() {
   if (repaired) console.log('Migrasi v9: ' + repaired + ' pesanan dikembalikan ke Selesai / Terkirim');
 }
 
-/* ---------- migrasi v10: 1 SUMBER KEBENARAN = PESANAN ----------
-   - Setiap SJ yang belum punya Pesanan -> buatkan Pesanan dari data SJ (status ikut SJ).
-   - Setiap SJ ber-driver yang belum punya Penugasan -> buatkan Penugasan.
-   - Setiap Pesanan yang belum punya SJ -> buatkan SJ (agar jumlah Pesanan = SJ = Dashboard).
-   Tidak membuat duplikat; data lama tidak diubah selain penautan & status maju. */
-function migrate10() {
-  if (state.migrated_v10) return;
+/* ---------- RESTORE DARURAT (1x, atas perintah Bos 23 Des 2026) ----------
+   Migrasi v10 terbukti membuat duplikat. Fungsi ini HANYA:
+   1. Menghapus artefak migrasi v10 (ID berawalan ord_m10_ / sj_m10_ / dsp_m10_).
+   2. Membersihkan tautan orderId/dispatchId pada data asli yang menunjuk artefak terhapus.
+   3. Mengembalikan status data asli (non-batal) ke "Dalam Perjalanan" sesuai kondisi sebelum migrasi.
+   Data asli (46 pesanan / 46 SJ ber-ongkir benar) TIDAK dihapus dan ongkir TIDAK diubah.
+   Tidak ada migrasi lain yang dijalankan. Flag migrated_v10 tetap true agar migrasi v10 tidak pernah jalan lagi. */
+function cleanupM10() {
+  if (state.cleaned_m10) return;
+  const isM10 = (id) => /^(ord|sj|dsp)_m10_/.test(String(id || ''));
+  const before = { o: state.orders.length, s: state.sj.length, d: state.dispatches.length };
+  state.orders = state.orders.filter(o => !isM10(o.id));
+  state.sj = state.sj.filter(s => !isM10(s.id));
+  state.dispatches = state.dispatches.filter(d => !isM10(d.id));
+  state.sj.forEach(s => { if (isM10(s.orderId)) s.orderId = ''; if (isM10(s.dispatchId)) s.dispatchId = null; });
+  state.dispatches.forEach(d => { if (isM10(d.orderId)) d.orderId = ''; });
+  /* Kondisi sebelum migrasi menurut Bos: semua masih Dalam Perjalanan */
+  state.orders.forEach(o => { if (o.status !== 'batal') o.status = 'jalan'; });
+  state.sj.forEach(s => { if (s.status !== 'batal') { s.status = 'jalan'; delete s.doneAt; } });
+  state.dispatches.forEach(d => { if (d.status !== 'batal') d.status = 'muat'; });
   if (!Array.isArray(state.statusLog)) state.statusLog = [];
-  const norm = (x) => String(x || '').trim().toLowerCase();
-  const RANK_O = { baru: 0, diproses: 1, menunggu: 2, jalan: 3, tiba: 4, selesai: 5 };
-  const SJ_TO_ORD = { siap: 'menunggu', jalan: 'jalan', tiba: 'tiba', selesai: 'selesai', batal: 'batal' };
-  const ORD_TO_SJ = { baru: 'siap', diproses: 'siap', menunggu: 'siap', jalan: 'jalan', tiba: 'tiba', selesai: 'selesai', batal: 'batal' };
-  const SJ_TO_DISP = { siap: 'pending', jalan: 'muat', tiba: 'bongkar', selesai: 'selesai', batal: 'batal' };
-  const pad = (n) => String(n).padStart(3, '0');
-  const dcomp = (d) => { const x = new Date(d || Date.now()); return '' + x.getFullYear() + String(x.getMonth() + 1).padStart(2, '0') + String(x.getDate()).padStart(2, '0'); };
-  let madeO = 0, madeD = 0, madeS = 0, linked = 0;
-  const findOrderForSJ = (s) => {
-    if (s.orderId) { const o = state.orders.find(x => x.id === s.orderId); if (o) return o; }
-    if (s.dispatchId) { const d = state.dispatches.find(x => x.id === s.dispatchId); if (d) { const o = state.orders.find(x => x.id === d.orderId); if (o) return o; } }
-    const key = norm(s.si || s.ref);
-    if (key) { const o = state.orders.find(x => norm(x.si || x.ref) === key && x.date === s.date && norm(x.dest) === norm(s.dest)); if (o) return o; }
-    return null;
-  };
-  state.sj.forEach(s => {
-    let o = findOrderForSJ(s);
-    if (!o) {
-      o = { id: 'ord_m10_' + s.id, ref: s.si || s.ref || s.no, si: s.si || s.ref || '', date: s.date || new Date().toISOString().slice(0, 10), arrive: '', top: 30, customerId: s.customerId, cargo: s.cargo || '', qty: '', origin: s.origin || 'Terara', dest: s.dest || '', armada: s.armada || '', zona: s.zona || '', note: 'Migrasi otomatis dari Surat Jalan ' + s.no, status: SJ_TO_ORD[s.status] || 'jalan', ongkos: Number(s.ongkos) || 0 };
-      state.orders.push(o); madeO++;
-    }
-    if (s.orderId !== o.id) { s.orderId = o.id; linked++; }
-    /* status pesanan ikut SJ (hanya maju) */
-    const t = SJ_TO_ORD[s.status];
-    if (t && o.status !== 'batal' && (RANK_O[t] ?? -1) > (RANK_O[o.status] ?? -1)) o.status = t;
-    /* penugasan dari driver SJ */
-    const hasDrv = !!(s.driverId || s.driverName);
-    let d = state.dispatches.find(x => x.orderId === o.id && x.status !== 'batal') || (s.dispatchId ? state.dispatches.find(x => x.id === s.dispatchId) : null);
-    if (!d && hasDrv) {
-      state.counters.dispatch = state.counters.dispatch || 1;
-      d = { id: 'dsp_m10_' + s.id, no: 'TGS-' + dcomp(s.date) + '-' + pad(state.counters.dispatch++), orderId: o.id, driverId: s.driverId || '', driverName: s.driverName || '', vehicleId: '', when: s.date, status: SJ_TO_DISP[s.status] || 'muat', confirmAt: (s.date || new Date().toISOString().slice(0, 10)) + 'T00:00:00Z', lockDevice: null, lockAt: null };
-      state.dispatches.push(d); madeD++;
-    }
-    if (d) { if (s.dispatchId !== d.id) s.dispatchId = d.id; if (d.orderId !== o.id) d.orderId = o.id; }
-  });
-  /* Pesanan tanpa SJ -> buatkan SJ agar jumlah sama */
-  state.orders.forEach(o => {
-    if (o.status === 'batal') return;
-    if (state.sj.some(s => s.orderId === o.id)) return;
-    state.counters.sj = state.counters.sj || 1;
-    const cust = state.customers.find(c => c.id === o.customerId);
-    state.sj.push({ id: 'sj_m10_' + o.id, no: 'SJ-' + dcomp(o.date) + '-' + pad(state.counters.sj++), orderId: o.id, date: o.date, customerId: o.customerId, custName: cust ? cust.name : '', ref: o.si || o.ref || '', si: o.si || '', armada: o.armada || '', zona: o.zona || '', origin: o.origin || 'Terara', dest: o.dest || '', cargo: (o.cargo || '') + (o.qty ? ' (' + o.qty + ')' : ''), plate: '', driverId: '', driverName: '', driverPhone: '', routeId: '', ongkos: Number(o.ongkos) || 0, dispatchId: null, status: ORD_TO_SJ[o.status] || 'siap' });
-    madeS++;
-  });
-  state.statusLog.push({ id: 'slog_m10_' + Date.now(), ts: new Date().toISOString(), user: 'Sistem (migrasi v10)', action: 'migrasi-sj-pesanan', ref: madeO + ' pesanan baru', reason: '1 sumber kebenaran: ' + madeO + ' pesanan dibuat dari SJ, ' + madeD + ' penugasan dibuat dari driver SJ, ' + madeS + ' SJ dibuat dari pesanan, ' + linked + ' SJ ditautkan ke pesanan' });
+  state.statusLog.push({ id: 'slog_restore_' + Date.now(), ts: new Date().toISOString(), user: 'Sistem (restore darurat atas perintah Bos)', action: 'restore-m10', ref: (before.o - state.orders.length) + ' pesanan duplikat dihapus', reason: 'Restore pra-migrasi: hapus ' + (before.o - state.orders.length) + ' pesanan artefak, ' + (before.s - state.sj.length) + ' SJ artefak, ' + (before.d - state.dispatches.length) + ' penugasan artefak. Data asli dipertahankan, ongkir tidak diubah, status dikembalikan ke Dalam Perjalanan.' });
+  state.cleaned_m10 = true;
   state.migrated_v10 = true;
   persist();
-  console.log('Migrasi v10: ' + madeO + ' pesanan dari SJ, ' + madeD + ' penugasan, ' + madeS + ' SJ dari pesanan, ' + linked + ' penautan');
+  console.log('RESTORE darurat selesai: pesanan ' + before.o + '->' + state.orders.length + ', SJ ' + before.s + '->' + state.sj.length + ', penugasan ' + before.d + '->' + state.dispatches.length);
 }
 
 /* ---------- boot ---------- */
@@ -561,7 +507,7 @@ function migrate10() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); migrate10();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -572,7 +518,7 @@ function migrate10() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); migrate10();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
