@@ -15,6 +15,9 @@ const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 /* Folder public/ bila ada; jika upload GitHub meratakan struktur (semua file di root), pakai root. */
 const PUB = fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname;
+/* Data master bersama (armada, wilayah, penawaran) — dukung struktur public/ maupun rata */
+let MASTER;
+try { MASTER = require('./public/js/master-data.js'); } catch (e) { MASTER = require('./master-data.js'); }
 const SB_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 const SB_MODE = !!(SB_URL && SB_KEY);
@@ -39,6 +42,7 @@ const seed = () => ({
     { id: 'u_drv1', name: 'Driver 1', role: 'driver', username: 'driver1', pin: '3333', phone: '' }
   ],
   customers: [], vehicles: [], destinations: [], orders: [], dispatches: [], sj: [], routes: [], positions: {},
+  armadaTypes: MASTER.armadaTypes, wilayah: MASTER.wilayah, penawaran: MASTER.penawaran,
   expenses: [], invoices: [], payments: [], assets: [], debts: [],
   cashAccounts: [
     { id: 'ca_besar', name: 'Kas Besar (Total Omset)', type: 'besar', opening: 0, budget: 0, period: 'bulanan' },
@@ -150,6 +154,12 @@ function mergeState(incoming, user, deviceId) {
     const allow = new Set(['customers', 'vehicles']);
     staffPerms.forEach(p => (PERM_COLLECTIONS[p] || []).forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
+    /* Staff boleh MENAMBAH driver baru langsung (tanpa persetujuan Admin Utama, tanpa mengubah akun lain) */
+    if (Array.isArray(inc.users)) {
+      const ids = new Set(state.users.map(u => u.id));
+      const newDrv = inc.users.filter(u => !ids.has(u.id) && u.role === 'driver');
+      if (newDrv.length) out.users = state.users.concat(newDrv.map(u => Object.assign({}, u, { role: 'driver' })));
+    }
   } else { // driver: hanya data tugasnya sendiri
     out = Object.assign({}, state);
     const mineD = new Set(state.dispatches.filter(d => d.driverId === user.id).map(d => d.id));
@@ -392,6 +402,16 @@ function migrate6() {
   persist();
 }
 
+/* ---------- migrasi v8: master Armada, Wilayah, Penawaran Ongkir (data lama tetap) ---------- */
+function migrate8() {
+  if (state.migrated_v8) return;
+  if (!Array.isArray(state.armadaTypes) || !state.armadaTypes.length) state.armadaTypes = MASTER.armadaTypes;
+  if (!Array.isArray(state.wilayah) || !state.wilayah.length) state.wilayah = MASTER.wilayah;
+  if (!Array.isArray(state.penawaran) || !state.penawaran.length) state.penawaran = MASTER.penawaran;
+  state.migrated_v8 = true;
+  persist();
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -405,7 +425,7 @@ function migrate6() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6();
+      migrate(); migrate6(); migrate8();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -416,7 +436,7 @@ function migrate6() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6();
+    migrate(); migrate6(); migrate8();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
