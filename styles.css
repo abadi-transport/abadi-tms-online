@@ -125,8 +125,10 @@ tr:hover td{background:#fafbfd}
 
 /* TABEL INVOICE: layout tetap, Ref 2 baris (SJ navy + SI abu), baris maks 48px */
 .inv-table{table-layout:fixed}
-.inv-table th,.inv-table td{padding:6px 8px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.inv-table th,.inv-table td{padding:10px 8px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;text-align:center}
+.inv-table thead th{background:var(--navy);color:#fff;text-align:center;font-size:12px}
 .inv-table tbody tr:not(.inv-group) td{height:48px;max-height:48px}
+.inv-table .money{text-align:center}
 .inv-group td{background:#f4f7fb;padding:8px;border-top:2px solid var(--line);height:auto;max-height:none}
 .inv-group-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
 .inv-group-head .spacer{flex:1}

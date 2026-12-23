@@ -49,7 +49,7 @@ const seed = () => ({
     { id: 'ca_kecil', name: 'Kas Kecil (Operasional)', type: 'kecil', opening: 0, budget: 0, period: 'mingguan' },
     { id: 'ca_bank', name: 'Bank', type: 'bank', opening: 0, budget: 0, period: 'bulanan' }
   ],
-  cashTx: [], audits: [], finance: { modal: 0, kasAwal: 0 }, stock: [],
+  cashTx: [], audits: [], statusLog: [], finance: { modal: 0, kasAwal: 0 }, stock: [],
   tax: { pph23Rate: 2, ppnRate: 1.1, defaultPungut: true, pkp: false },
   counters: { order: 1, dispatch: 1, sj: 1, invoice: 1, expense: 1, stock: 1, payment: 1, asset: 1, debt: 1, cash: 1, audit: 1 },
   session: null
@@ -114,7 +114,7 @@ function clientState(user) {
   out.users = out.users.map(u => { const c = Object.assign({}, u); delete c.pin; return c; });
   if (user.role === 'driver') {
     out.invoices = []; out.payments = []; out.expenses = []; out.debts = [];
-    out.cashAccounts = []; out.cashTx = []; out.audits = []; out.assets = [];
+    out.cashAccounts = []; out.cashTx = []; out.audits = []; out.assets = []; out.statusLog = [];
     out.finance = { modal: 0, kasAwal: 0 };
     /* driver hanya menerima penugasan miliknya sendiri */
     out.dispatches = out.dispatches.filter(d => d.driverId === user.id);
@@ -145,13 +145,13 @@ function mergeState(incoming, user, deviceId) {
   } else if (user.role === 'owner') {
     /* Owner: menulis semua modul operasional, TIDAK boleh mengubah Pengaturan (users/company/tax/finance/customers/vehicles/destinations) */
     out = Object.assign({}, state);
-    const allow = new Set(); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
+    const allow = new Set(['statusLog']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
   } else if (user.role === 'staff') {
     /* Admin Terbatas: HANYA koleksi operasional — keuangan & pengaturan ditolak di server */
     out = Object.assign({}, state);
     const staffPerms = ['orders', 'dispatch', 'sj', 'tracking', 'routes', 'invoices', 'payments'];
-    const allow = new Set(['customers', 'vehicles']);
+    const allow = new Set(['customers', 'vehicles', 'statusLog']);
     staffPerms.forEach(p => (PERM_COLLECTIONS[p] || []).forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
     /* Staff boleh MENAMBAH driver baru langsung (tanpa persetujuan Admin Utama, tanpa mengubah akun lain) */
@@ -192,6 +192,19 @@ function mergeState(incoming, user, deviceId) {
         out.positions[k] = inc.positions[k];
       }
     }
+  }
+  /* Kunci status pesanan (semua peran): Selesai/Terkirim TERKUNCI & status tidak boleh mundur,
+     kecuali ada unlockReason (Buka Kunci oleh Admin Utama + alasan, tercatat di Audit Log). */
+  if (Array.isArray(out.orders)) {
+    const RANK = { baru: 0, diproses: 1, menunggu: 2, jalan: 3, tiba: 4, selesai: 5 };
+    out.orders = out.orders.map(o => {
+      const old = state.orders.find(x => x.id === o.id);
+      if (!old || o.status === old.status) return o;
+      const unlocked = !!o.unlockReason;
+      if (old.status === 'selesai' && !unlocked) return Object.assign({}, o, { status: old.status });
+      if (old.status !== 'batal' && o.status !== 'batal' && (RANK[o.status] ?? -1) < (RANK[old.status] ?? -1) && !unlocked) return Object.assign({}, o, { status: old.status });
+      return o;
+    });
   }
   // PIN tidak dikirim ke klien — pertahankan PIN tersimpan saat admin menyimpan users
   if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; return u; });
@@ -329,6 +342,12 @@ async function handleApi(req, res, url) {
     if (!b.state || !Array.isArray(b.state.users)) return send(res, 400, { ok: false, error: 'File tidak valid' });
     const base = seed(); const inc = b.state; delete inc._media; delete inc.session;
     for (const k in base) if (!(k in inc)) inc[k] = base[k];
+    /* Pesanan Selesai / Terkirim DIKUNCI — import tidak boleh menimpa/mundurkan statusnya */
+    if (Array.isArray(inc.orders)) inc.orders = inc.orders.map(o => {
+      const old = state.orders.find(x => x.id === o.id);
+      if (old && old.status === 'selesai' && o.status !== 'selesai' && !o.unlockReason) return Object.assign({}, o, { status: 'selesai' });
+      return o;
+    });
     state = inc; bump(clientIdOf(req));
     return send(res, 200, { ok: true, rev });
   }
@@ -412,6 +431,31 @@ function migrate8() {
   persist();
 }
 
+/* ---------- migrasi v9: perbaikan status ketimpa import manual + TOP/JT invoice + log status ---------- */
+function migrate9() {
+  if (state.migrated_v9) return;
+  if (!Array.isArray(state.statusLog)) state.statusLog = [];
+  const sjOfOrder = (o) => state.sj.filter(s => s.orderId === o.id || (s.dispatchId && (state.dispatches.find(d => d.id === s.dispatchId) || {}).orderId === o.id));
+  let repaired = 0;
+  state.orders.forEach(o => {
+    if (o.status === 'selesai' || o.status === 'batal') return;
+    const sjs = sjOfOrder(o);
+    const done = sjs.some(s => s.status === 'selesai') || sjs.some(s => state.invoices.some(i => (i.sjIds || []).includes(s.id) && i.status === 'lunas'));
+    if (done) {
+      state.statusLog.push({ id: 'slog_rep_' + o.id, ts: new Date().toISOString(), user: 'Sistem (migrasi v9)', action: 'repair-status', ref: o.si || o.ref || o.id, reason: 'Status dikembalikan ke Selesai / Terkirim — Surat Jalan sudah selesai atau invoice sudah lunas (perbaikan data yang ketimpa import manual)' });
+      o.status = 'selesai'; repaired++;
+    }
+  });
+  /* Invoice: TOP default 30 hari & jatuh tempo wajib terisi (JT yang sudah ada TIDAK diubah) */
+  state.invoices.forEach(i => {
+    if (!i.top) i.top = 30;
+    if (!i.due && i.date) { const d = new Date(i.date); d.setDate(d.getDate() + (Number(i.top) || 30)); i.due = d.toISOString().slice(0, 10); }
+  });
+  state.migrated_v9 = true;
+  persist();
+  if (repaired) console.log('Migrasi v9: ' + repaired + ' pesanan dikembalikan ke Selesai / Terkirim');
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -425,7 +469,7 @@ function migrate8() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8();
+      migrate(); migrate6(); migrate8(); migrate9();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -436,7 +480,7 @@ function migrate8() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8();
+    migrate(); migrate6(); migrate8(); migrate9();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
