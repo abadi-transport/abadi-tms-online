@@ -135,22 +135,46 @@
     routes: 'KEUANGAN', invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', cash: 'KEUANGAN', romset: 'KEUANGAN', rkeu: 'KEUANGAN', reports: 'KEUANGAN',
     stock: 'LAINNYA / MASTER', assets: 'LAINNYA / MASTER', audit: 'LAINNYA / MASTER', armada: 'LAINNYA / MASTER', pelanggan: 'LAINNYA / MASTER', settings: 'LAINNYA / MASTER'
   };
+  /* Sidebar accordion ala GarudaFood: awal HANYA kategori; klik baru buka anak (satu terbuka sekaligus) */
+  const NAV_CATS = [
+    { id: 'ops', label: 'Operasional', ico: '📦', ids: ['orders', 'dispatch', 'myjobs', 'sj', 'tracking', 'armada', 'pelanggan'] },
+    { id: 'keu', label: 'Keuangan', ico: '💰', ids: ['routes', 'expenses', 'expShort', 'expLong', 'invoices', 'payments', 'debts', 'cash', 'romset', 'rkeu', 'reports'] },
+    { id: 'mst', label: 'Master / Lainnya', ico: '⚙️', ids: ['stock', 'assets', 'audit', 'settings'], acts: true }
+  ];
+  let NAV_OPEN = null;
   function buildNav() {
     const items = navFor(USER);
-    const groups = [['OPERASIONAL', '🧭'], ['KEUANGAN', '💼'], ['LAINNYA / MASTER', '🗂️']];
-    let html = '';
-    groups.forEach(([g, gi]) => {
-      const gItems = items.filter(([id]) => (NAV_GROUP[id] || 'LAINNYA / MASTER') === g);
-      const acts = g === 'LAINNYA / MASTER' ? [['btnInstall', '📲', 'Install Aplikasi'], ['btnPin', '🔑', 'Ganti PIN'], ['btnLogout', '🚪', 'Keluar']] : [];
-      if (!gItems.length && !acts.length) return;
-      html += `<div class="nav-sec"><div class="nav-sec-head"><span class="nav-sec-ico">${gi}</span><span>${g}</span><span class="nav-chev">▾</span></div><div class="nav-sec-body">`;
-      gItems.forEach(([id, l, i]) => { html += `<div class="nav-item" data-v="${id}"><span class="ico">${i}</span><span class="nav-lbl">${l}</span><span class="nav-arrow">›</span></div>`; });
-      acts.forEach(([id, i, l]) => { html += `<div class="nav-item nav-act" id="${id}"><span class="ico">${i}</span><span class="nav-lbl">${l}</span><span class="nav-arrow">›</span></div>`; });
+    const has = (id) => items.some(n => n[0] === id);
+    const dashLabel = (items.find(n => n[0] === 'dashboard') || ['', 'Dashboard'])[1];
+    let html = `<div class="nav-item nav-dash" data-v="dashboard"><span class="ico">🏠</span><span class="nav-lbl">${dashLabel}</span></div>`;
+    NAV_CATS.forEach(cat => {
+      const kids = cat.ids.filter(has);
+      const acts = cat.acts ? [['btnInstall', '📲', 'Install Aplikasi'], ['btnPin', '🔑', 'Ganti PIN'], ['btnLogout', '🚪', 'Keluar']] : [];
+      if (!kids.length && !acts.length) return;
+      const open = NAV_OPEN === cat.id;
+      html += `<div class="nav-sec ${open ? '' : 'closed'}" data-cat="${cat.id}">
+        <div class="nav-sec-head"><span class="nav-sec-ico">${cat.ico}</span><span>${cat.label}</span><span class="nav-chev">${open ? '⌄' : '›'}</span></div>
+        <div class="nav-sec-body">`;
+      kids.forEach(id => { const it = items.find(n => n[0] === id); html += `<div class="nav-item nav-kid" data-v="${id}"><span class="ico">${it[2]}</span><span class="nav-lbl">${it[1]}</span></div>`; });
+      acts.forEach(([id, i, l]) => { html += `<div class="nav-item nav-kid nav-act" id="${id}"><span class="ico">${i}</span><span class="nav-lbl">${l}</span></div>`; });
       html += '</div></div>';
     });
     $('#nav').innerHTML = html;
     $$('#nav .nav-item[data-v]').forEach(n => n.onclick = () => go(n.dataset.v));
-    $$('#nav .nav-sec-head').forEach(h => h.onclick = () => h.parentElement.classList.toggle('closed'));
+    $$('#nav .nav-sec-head').forEach(h => h.onclick = () => {
+      const id = h.parentElement.dataset.cat;
+      NAV_OPEN = NAV_OPEN === id ? null : id;
+      syncNav();
+    });
+    syncNav();
+  }
+  function syncNav() {
+    $$('#nav .nav-sec').forEach(sec => {
+      const open = sec.dataset.cat === NAV_OPEN;
+      sec.classList.toggle('closed', !open);
+      const chev = sec.querySelector('.nav-chev'); if (chev) chev.textContent = open ? '⌄' : '›';
+    });
+    $$('#nav .nav-item').forEach(n => n.classList.toggle('active', n.dataset.v === CUR));
   }
 
   /* ---------- router ---------- */
@@ -161,8 +185,8 @@
     if (!canView(v)) { toast('Anda tidak punya akses', true); const first = navFor(USER)[0]; v = first ? first[0] : 'dashboard'; if (!canView(v)) { $('#view').innerHTML = '<div class="empty">Tidak ada akses. Hubungi Admin 1.</div>'; return; } }
     CUR = v;
     liveDestroy();
-    $$('#nav .nav-item').forEach(n => n.classList.toggle('active', n.dataset.v === v));
-    const act = $(`#nav .nav-item[data-v="${v}"]`); if (act) act.closest('.nav-sec')?.classList.remove('closed');
+    NAV_OPEN = (NAV_CATS.find(c => c.ids.includes(v)) || {}).id || null;
+    syncNav();
     const label = (NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
     $('#pageTitle') && ($('#pageTitle').textContent = label);
     $('.sidebar')?.classList.remove('open'); closeScrim();
@@ -448,30 +472,126 @@
     });
   }
 
+  /* ===================== TABEL RINGKAS ala GarudaFood (tampilan saja — data beku) ===================== */
+  const PAGE_PER = 10;
+  const TBL = { orders: { page: 1, q: '', f: 'semua' }, dispatch: { page: 1, q: '', f: 'semua' }, sj: { page: 1, q: '', f: 'semua' }, invoices: { page: 1, q: '', f: 'semua' } };
+  function gfPager(kind, total) {
+    const pages = Math.max(1, Math.ceil(total / PAGE_PER));
+    const st = TBL[kind]; if (st.page > pages) st.page = pages;
+    const from = total ? (st.page - 1) * PAGE_PER + 1 : 0, to = Math.min(total, st.page * PAGE_PER);
+    let nums = '';
+    for (let i = 1; i <= pages; i++) nums += `<button class="pg-num ${i === st.page ? 'pg-on' : ''}" data-pg="${i}">${i}</button>`;
+    return `<div class="gf-pager"><div class="pg-nums">${nums}</div><div class="pg-info">Menampilkan ${from}-${to} dari ${total} data</div></div>`;
+  }
+  const pageSlice = (kind, rows) => { const st = TBL[kind]; const pages = Math.max(1, Math.ceil(rows.length / PAGE_PER)); if (st.page > pages) st.page = pages; return rows.slice((st.page - 1) * PAGE_PER, st.page * PAGE_PER); };
+  const gfChips = (kind, opts) => `<div class="chip-row" style="margin:0">${opts.map(([f, l]) => `<button class="chip ${TBL[kind].f === f ? 'active' : ''}" data-tf="${f}">${l}</button>`).join('')}</div>`;
+  const gfSearch = (kind, ph) => `<input id="tblSearch" class="search" placeholder="${ph}" value="${esc(TBL[kind].q)}">`;
+  const actBtn = (kind, id) => `<button class="btn btn-sm gf-act" data-act="${kind}:${id}" title="Aksi">⋮</button>`;
+  const noCell = (n) => `<td class="gf-no">${n}</td>`;
+  const linkBtn = (attr, id, label) => `<button class="gf-link" ${attr}="${id}">${esc(label)}</button>`;
+  function openActions(title, html, binder) {
+    modal(title, `<div class="action-list">${html}</div>`, () => {
+      binder($('#modalBody'));
+      $$('#modalBody button').forEach(b => b.addEventListener('click', () => setTimeout(closeModal, 0)));
+    });
+  }
+  function refreshTbl(kind) {
+    const w = $('#tblWrap'); if (!w) return;
+    w.classList.add('pg-out');
+    setTimeout(() => { w.innerHTML = TABLE_RENDER[kind](); w.classList.remove('pg-out'); w.classList.remove('pg-anim'); void w.offsetWidth; w.classList.add('pg-anim'); bindTbl(kind); }, 150);
+  }
+  function bindTbl(kind) {
+    const w = $('#tblWrap'); if (!w) return;
+    $$('[data-pg]', w).forEach(b => b.onclick = () => { TBL[kind].page = Number(b.dataset.pg); refreshTbl(kind); });
+    $$('[data-act]', w).forEach(b => b.onclick = () => { const [k, id] = b.dataset.act.split(':'); openActionsFor(k, id); });
+    $$('[data-odetail]', w).forEach(b => b.onclick = () => ordDetail(b.dataset.odetail));
+    $$('[data-idetail]', w).forEach(b => b.onclick = () => invDetail(b.dataset.idetail));
+    $$('[data-view]', w).forEach(b => b.onclick = () => sjDetail(b.dataset.view));
+    BIND_ACTIONS[kind](w);
+  }
+  function bindTblShell(kind) {
+    $$('#view [data-tf]').forEach(b => b.onclick = () => { TBL[kind].f = b.dataset.tf; TBL[kind].page = 1; $$('#view [data-tf]').forEach(x => x.classList.toggle('active', x.dataset.tf === TBL[kind].f)); refreshTbl(kind); });
+    const s = $('#tblSearch'); if (s) s.oninput = () => { TBL[kind].q = s.value; TBL[kind].page = 1; refreshTbl(kind); };
+    bindTbl(kind);
+  }
+  const TABLE_RENDER = { orders: () => ordersTableHtml(), dispatch: () => dispatchTableHtml(), sj: () => sjTableHtml(), invoices: () => invoicesTableHtml() };
+  const BIND_ACTIONS = { orders: bindOrdActions, dispatch: bindDispActions, sj: bindSjActions, invoices: bindInvActions };
+  function openActionsFor(kind, id) {
+    if (kind === 'orders') {
+      const o = find('orders', id); const done = o.status === 'selesai' || o.status === 'batal';
+      openActions('Aksi Pesanan — ' + (o.si || o.ref), `
+        <button class="btn" data-odetail="${id}">👁 Detail</button>
+        ${!isDriver() ? `<button class="btn" data-edit="${id}">✏️ Edit</button>${!done ? `<button class="btn" data-ocancel="${id}">⛔ Batalkan</button>` : ''}${canDelete() ? `<button class="btn btn-danger" data-del="${id}">🗑 Hapus</button>` : ''}` : ''}`, bindOrdActions);
+    } else if (kind === 'dispatch') {
+      const d = find('dispatches', id);
+      openActions('Aksi Penugasan — ' + d.no, `
+        ${d.status === 'pending' ? `<button class="btn" data-sj="${id}">🚚 Buat Surat Jalan</button>` : ''}
+        <button class="btn" data-edit="${id}">✏️ Edit</button>
+        ${d.lockDevice ? `<button class="btn" data-unlock="${id}">🔓 Otorisasi Perangkat</button>` : ''}
+        ${d.status !== 'selesai' && d.status !== 'batal' ? `<button class="btn" data-cancel="${id}">⛔ Batalkan</button>` : ''}
+        ${canDelete() ? `<button class="btn btn-danger" data-ddel="${id}">🗑 Hapus</button>` : ''}`, bindDispActions);
+    } else if (kind === 'sj') {
+      const s = find('sj', id);
+      openActions('Aksi Surat Jalan — ' + s.no, `
+        <button class="btn" data-view="${id}">👁 Detail</button>
+        <button class="btn" data-print="${id}">🖨 Cetak Driver</button>
+        <button class="btn" data-sjpdf="${id}">⬇ PDF Driver</button>
+        ${!isDriver() ? `<button class="btn" data-printo="${id}">🖨 Cetak+Ongkos</button><button class="btn" data-sjpdfo="${id}">⬇ PDF+Ongkos</button><button class="btn" data-sjedit="${id}">✏️ Edit</button>${canDelete() ? `<button class="btn btn-danger" data-sjdel="${id}">🗑 Hapus</button>` : ''}` : ''}`, bindSjActions);
+    } else if (kind === 'invoices') {
+      const i = find('invoices', id);
+      openActions('Aksi Invoice — ' + i.no, `
+        <button class="btn" data-idetail="${id}">👁 Detail</button>
+        <button class="btn" data-print="${id}">🖨 Cetak</button>
+        <button class="btn" data-invpdf="${id}">⬇ PDF</button>
+        <button class="btn" data-edit="${id}">✏️ Edit</button>
+        ${i.status !== 'lunas' ? `<button class="btn" data-pay="${id}">💰 Lunasi</button>` : ''}
+        ${canDelete() ? `<button class="btn btn-danger" data-del="${id}">🗑 Hapus</button>` : ''}`, bindInvActions);
+    } else if (kind === 'uninv') {
+      const s = find('sj', id);
+      openActions('Aksi — ' + s.no + ' (belum ditagih)', `
+        <button class="btn btn-navy" data-uninv="${id}">🧾 → Invoice</button>
+        <button class="btn" data-view="${id}">👁 Detail SJ</button>`, bindInvActions);
+    }
+  }
+  /* Card ringkas 3 baris untuk HP (data sama dengan tabel) */
+  function mCard(n, badgeHtml, l2, l3, actHtml) {
+    return `<div class="m-card rise"><div class="m-r1"><span class="m-no">${n}</span>${badgeHtml}</div><div class="m-r2">${l2}</div><div class="m-r3">${l3}${actHtml ? `<span class="m-act">${actHtml}</span>` : ''}</div></div>`;
+  }
+
   /* ===================== PESANAN ===================== */
-  let ORD_TAB = 'aktif';
-  let INV_SEARCH = '';
   let PAY_SEARCH = '';
-  VIEWS.orders = () => {
-    const isDone = (o) => o.status === 'selesai' || o.status === 'batal';
-    const list = S.orders.filter(o => ORD_TAB === 'semua' ? true : ORD_TAB === 'riwayat' ? isDone(o) : !isDone(o));
-    const cnt = (f) => S.orders.filter(f).length;
-    return `<div class="toolbar">${isDriver() ? '<div class="pill">Mode lihat — pesanan dikelola admin</div>' : '<div class="spacer"></div><button class="btn btn-navy" id="addOrder">+ Pesanan Baru</button>'}</div>
-    <div class="chip-row"><button class="chip ${ORD_TAB === 'aktif' ? 'active' : ''}" data-otab="aktif">Aktif (${cnt(o => !isDone(o))})</button><button class="chip ${ORD_TAB === 'riwayat' ? 'active' : ''}" data-otab="riwayat">Selesai / Riwayat (${cnt(isDone)})</button><button class="chip ${ORD_TAB === 'semua' ? 'active' : ''}" data-otab="semua">Semua (${S.orders.length})</button></div>
-    <div class="rec-list">${list.slice().reverse().map(o => {
+  const ordIsDone = (o) => o.status === 'selesai' || o.status === 'batal';
+  const ordSJ = (o) => S.sj.find(s => s.orderId === o.id);
+  const ordUninv = (o) => { const s = ordSJ(o); return !s || !sjInvoices(s.id).length; };
+  function ordersFiltered() {
+    const st = TBL.orders, q = norm(st.q);
+    return S.orders.slice().reverse().filter(o => {
+      if (st.f === 'selesai' && o.status !== 'selesai') return false;
+      if (st.f === 'jalan' && !['jalan', 'tiba'].includes(o.status)) return false;
+      if (st.f === 'belum' && !ordUninv(o)) return false;
+      if (!q) return true;
       const d = S.dispatches.find(x => x.orderId === o.id && x.status !== 'batal');
-      const drv = d && find('users', d.driverId);
-      const drvName = drv?.name || d?.driverName || '-';
-      return `<div class="rec-card">
-      <div class="rec-head"><div><strong>${esc(o.si || o.ref)}</strong>${o.ref && o.si ? ` <span class="muted">· ${esc(o.ref)}</span>` : ''}<div class="muted">${fmtDate(o.date)} · ${esc(custName(o.customerId))}</div></div>${badge(STATUS.order, o.status)}</div>
-      <div class="rec-body">
-        <div class="rec-field"><span>Tujuan</span><strong>${destLabel(o)}</strong></div>
-        <div class="rec-field"><span>Driver</span><strong>${esc(drvName)}</strong></div>
-        <div class="rec-field"><span>Muatan</span><strong>${esc(o.cargo || '-')}${o.qty ? ' · ' + esc(o.qty) : ''}</strong></div>
-        ${isDriver() ? '' : `<div class="rec-field"><span>Ongkir</span><strong class="money">${rp(Number(o.ongkos) || 0)}</strong></div>`}
-      </div>
-      ${isDriver() ? '' : `<div class="rec-actions"><button class="btn btn-sm" data-edit="${o.id}">Edit</button>${!isDone(o) ? `<button class="btn btn-sm" data-ocancel="${o.id}">Batalkan</button>` : ''}${canDelete() ? `<button class="btn btn-sm btn-danger" data-del="${o.id}">Hapus</button>` : ''}</div>`}
-    </div>`; }).join('') || '<div class="empty">Tidak ada pesanan di tab ini</div>'}</div>`;
+      const drv = (d && (find('users', d.driverId)?.name || d.driverName)) || '';
+      return norm(o.si || o.ref).includes(q) || norm(o.dest).includes(q) || norm(custName(o.customerId)).includes(q) || norm(drv).includes(q);
+    });
+  }
+  function ordersTableHtml() {
+    const rows = ordersFiltered(), slice = pageSlice('orders', rows);
+    const showOngkos = !isDriver();
+    const base = (TBL.orders.page - 1) * PAGE_PER;
+    const tr = slice.map((o, i) => { const d = S.dispatches.find(x => x.orderId === o.id && x.status !== 'batal'); const drv = (d && (find('users', d.driverId)?.name || d.driverName)) || '-';
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-odetail', o.id, o.si || o.ref || '-')}</td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td><td>${esc(o.dest || '-')}</td><td>${esc(o.armada || '-')}</td><td>${esc(o.qty || '-')}</td>${showOngkos ? `<td class="money">${rp(Number(o.ongkos) || 0)}</td>` : ''}<td>${badge(STATUS.order, o.status)}</td><td>${isDriver() ? '' : actBtn('orders', o.id)}</td></tr>`; }).join('');
+    const mc = slice.map((o, i) => mCard(base + i + 1, badge(STATUS.order, o.status), `<strong>${esc(o.dest || '-')}</strong>${showOngkos ? ' · ' + rp(Number(o.ongkos) || 0) : ''}`, `${fmtDate(o.date)} · ${esc(custName(o.customerId))}`, isDriver() ? '' : actBtn('orders', o.id))).join('');
+    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Pesanan</th><th>Tanggal</th><th>Pelanggan</th><th>Tujuan</th><th>Kendaraan</th><th>Berat</th>${showOngkos ? '<th>Ongkir</th>' : ''}<th>Status</th><th>Aksi</th></tr></thead>
+      <tbody>${tr || `<tr><td colspan="10"><div class="empty">Tidak ada data cocok</div></td></tr>`}</tbody></table>
+      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('orders', rows.length)}`;
+  }
+  VIEWS.orders = () => {
+    const all = S.orders;
+    const ongkir = all.filter(o => o.status !== 'batal').reduce((a, o) => a + (Number(o.ongkos) || 0), 0);
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Total: ${all.length} | Selesai: ${all.filter(o => o.status === 'selesai').length} | Dalam Perjalanan: ${all.filter(o => ['jalan', 'tiba'].includes(o.status)).length} | Total Ongkir: ${rp(ongkir)}</div><div class="spacer"></div>${isDriver() ? '<div class="pill">Mode lihat</div>' : '<button class="btn btn-orange btn-sm" id="addOrder">+ Pesanan</button>'}</div>
+    <div class="toolbar" style="flex-wrap:wrap">${gfChips('orders', [['semua', 'Semua'], ['selesai', 'Selesai'], ['jalan', 'Dalam Perjalanan'], ['belum', 'Belum Ditagih']])}<div class="spacer"></div>${gfSearch('orders', 'Search No / Tujuan / Driver / Pelanggan…')}</div>
+    <div id="tblWrap">${ordersTableHtml()}</div>`;
   };
 
   /* Pembatalan berantai: pesanan -> penugasan -> surat jalan (yang sudah selesai tetap dipertahankan) */
@@ -485,21 +605,35 @@
     return { nd, ns };
   }
   VIEWS.orders_bind = () => {
-    $$('#view [data-otab]').forEach(b => b.onclick = () => { ORD_TAB = b.dataset.otab; go('orders'); });
+    if (!isDriver()) $('#addOrder').onclick = () => orderForm();
+    bindTblShell('orders');
+  };
+  function bindOrdActions(root) {
     if (isDriver()) return;
-    $('#addOrder').onclick = () => orderForm();
-    $$('#view [data-edit]').forEach(b => b.onclick = () => orderForm(find('orders', b.dataset.edit)));
-    $$('#view [data-ocancel]').forEach(b => b.onclick = () => {
+    $$('[data-edit]', root).forEach(b => b.onclick = () => orderForm(find('orders', b.dataset.edit)));
+    $$('[data-ocancel]', root).forEach(b => b.onclick = () => {
       if (!confirm('Batalkan pesanan ini? Penugasan driver & surat jalan terkait yang belum selesai akan IKUT DIBATALKAN otomatis.')) return;
       const r = cancelOrderCascade(b.dataset.ocancel);
       go('orders'); toast(`Pesanan dibatalkan — ${r.nd} penugasan & ${r.ns} surat jalan ikut dibatalkan`);
     });
-    $$('#view [data-del]').forEach(b => b.onclick = () => {
+    $$('[data-del]', root).forEach(b => b.onclick = () => {
       const id = b.dataset.del;
       if (S.dispatches.some(d => d.orderId === id)) return toast('Pesanan punya penugasan/surat jalan — gunakan Batalkan agar ikut dibatalkan berantai', true);
       if (confirm('Hapus pesanan ini?')) { S.orders = S.orders.filter(o => o.id !== id); save(); go('orders'); }
     });
-  };
+  }
+  function ordDetail(id) {
+    const o = find('orders', id); if (!o) return;
+    const s = ordSJ(o); const d = S.dispatches.find(x => x.orderId === id && x.status !== 'batal');
+    const row = (l, v) => `<tr><td style="width:40%">${l}</td><td><strong>${esc(v ?? '-')}</strong></td></tr>`;
+    modal('Detail Pesanan — ' + (o.si || o.ref), `
+      <table>${row('No PO / Ref / SI', o.si || o.ref)}${row('Tanggal', fmtDate(o.date))}${row('Pelanggan', custName(o.customerId))}${row('Asal', o.origin)}${row('Tujuan', o.dest)}${row('Kendaraan', o.armada)}${row('Berat', o.qty)}${row('Ongkir', isDriver() ? '-' : rp(Number(o.ongkos) || 0))}${row('Status', (STATUS.order[o.status] || [o.status])[0])}${row('Driver', (d && (find('users', d.driverId)?.name || d.driverName)) || '-')}${row('No SJ', s ? s.no : '-')}${row('TOP', (o.top || 30) + ' hari')}${row('Jatuh Tempo', o.arrive ? fmtDate(o.arrive) : '-')}</table>
+      <div class="form-actions"><button class="btn" id="mCancel">Tutup</button>${!isDriver() ? `<button class="btn btn-orange" data-edit="${id}">Edit</button>` : ''}</div>`, () => {
+      $('#mCancel').onclick = closeModal;
+      bindOrdActions($('#modalBody'));
+      $$('#modalBody [data-edit]').forEach(b => b.addEventListener('click', () => setTimeout(closeModal, 0)));
+    });
+  }
   function orderForm(o = {}) {
     const isNew = !o.id;
     const custDatalist = `<datalist id="dl_cust">${S.customers.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`;
@@ -624,40 +758,56 @@
   }
 
   /* ===================== PENUGASAN DRIVER ===================== */
-  VIEWS.dispatch = () => `
-    <div class="toolbar"><div class="spacer"></div><button class="btn btn-navy" id="addDisp">+ Buat Penugasan</button></div>
-    <div class="rec-list">${S.dispatches.slice().reverse().map(d => `<div class="rec-card">
-      <div class="rec-head"><div><strong>${esc(d.no)}</strong><div class="muted">${esc(orderRef(d.orderId))} · ${fmtDate(d.when)}</div></div><div>${badge(STATUS.disp, d.status)}${d.lockDevice ? ' <span class="badge b-wait" title="Terkunci di satu perangkat driver">🔒</span>' : ''}</div></div>
-      <div class="rec-body">
-        <div class="rec-field"><span>Tujuan</span><strong>${esc(find('orders', d.orderId)?.dest || '-')}</strong></div>
-        <div class="rec-field"><span>Driver</span><strong>${esc(find('users', d.driverId)?.name || d.driverName || '-')}${!d.driverId && d.driverName ? ' (luar)' : ''}</strong></div>
-        <div class="rec-field"><span>Armada</span><strong>${esc(vehPlate(d.vehicleId) || '-')}</strong></div>
-        ${!isDriver() ? `<div class="rec-field"><span>Ongkir</span><strong class="money">${rp(Number(find('orders', d.orderId)?.ongkos) || 0)}</strong></div>` : ''}
-      </div>
-      <div class="rec-actions">
-        ${d.status === 'pending' ? `<button class="btn btn-sm btn-navy" data-sj="${d.id}">Buat Surat Jalan</button>` : ''}
-        <button class="btn btn-sm" data-edit="${d.id}">Edit</button>
-        ${d.lockDevice ? `<button class="btn btn-sm" data-unlock="${d.id}">🔓 Otorisasi Perangkat</button>` : ''}
-        ${d.status !== 'selesai' && d.status !== 'batal' ? `<button class="btn btn-sm" data-cancel="${d.id}">Batalkan</button>` : ''}
-        ${canDelete() ? `<button class="btn btn-sm btn-danger" data-ddel="${d.id}">Hapus</button>` : ''}</div>
-    </div>`).join('') || '<div class="empty">Belum ada penugasan</div>'}</div>`;
   const orderRef = (id) => find('orders', id)?.ref || '-';
-
+  function dispatchFiltered() {
+    const st = TBL.dispatch, q = norm(st.q);
+    return S.dispatches.slice().reverse().filter(d => {
+      if (st.f === 'selesai' && d.status !== 'selesai') return false;
+      if (st.f === 'jalan' && (d.status === 'selesai' || d.status === 'batal' || d.status === 'pending')) return false;
+      if (st.f === 'menunggu' && d.status !== 'pending') return false;
+      if (!q) return true;
+      const o = find('orders', d.orderId); const s = S.sj.find(x => x.dispatchId === d.id || (o && x.orderId === o.id));
+      const drv = find('users', d.driverId)?.name || d.driverName || '';
+      return norm(orderRef(d.orderId)).includes(q) || norm(d.no).includes(q) || (s && norm(s.no).includes(q)) || norm(o?.dest).includes(q) || norm(drv).includes(q) || norm(vehPlate(d.vehicleId)).includes(q);
+    });
+  }
+  function dispatchTableHtml() {
+    const rows = dispatchFiltered(), slice = pageSlice('dispatch', rows);
+    const base = (TBL.dispatch.page - 1) * PAGE_PER;
+    const tr = slice.map((d, i) => { const o = find('orders', d.orderId); const s = S.sj.find(x => x.dispatchId === d.id || (o && x.orderId === o.id));
+      const drv = find('users', d.driverId)?.name || d.driverName || '-';
+      const nopol = vehPlate(d.vehicleId) || (s && s.plate) || '-';
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${esc(orderRef(d.orderId))}${s ? '<br>' + linkBtn('data-view', s.id, s.no) : ''}</td><td>${fmtDate(d.when)}</td><td>${esc(o?.dest || '-')}</td><td>${drv === '-' ? '<span class="muted">-</span>' : esc(drv)}</td><td>${esc(nopol)}</td><td>${esc(o?.armada || '-')}</td><td>${badge(STATUS.disp, d.status)}${d.lockDevice ? ' 🔒' : ''}</td><td>${actBtn('dispatch', d.id)}</td></tr>`; }).join('');
+    const mc = slice.map((d, i) => { const o = find('orders', d.orderId); const drv = find('users', d.driverId)?.name || d.driverName || '-';
+      return mCard(base + i + 1, badge(STATUS.disp, d.status), `<strong>${esc(o?.dest || '-')}</strong> · ${esc(o?.armada || '-')}`, `${fmtDate(d.when)} · ${esc(drv)}`, actBtn('dispatch', d.id)); }).join('');
+    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Pesanan / SJ</th><th>Tanggal</th><th>Tujuan</th><th>Driver</th><th>Nopol</th><th>Kendaraan</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody>${tr || '<tr><td colspan="9"><div class="empty">Tidak ada data cocok</div></td></tr>'}</tbody></table>
+      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('dispatch', rows.length)}`;
+  }
+  VIEWS.dispatch = () => {
+    const all = S.dispatches;
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Total: ${all.length} | Selesai: ${all.filter(d => d.status === 'selesai').length} | Dalam Perjalanan: ${all.filter(d => !['selesai', 'batal', 'pending'].includes(d.status)).length} | Menunggu: ${all.filter(d => d.status === 'pending').length}</div><div class="spacer"></div><button class="btn btn-orange btn-sm" id="addDisp">+ Penugasan</button></div>
+    <div class="toolbar" style="flex-wrap:wrap">${gfChips('dispatch', [['semua', 'Semua'], ['selesai', 'Selesai'], ['jalan', 'Dalam Perjalanan'], ['menunggu', 'Menunggu']])}<div class="spacer"></div>${gfSearch('dispatch', 'Search No / Tujuan / Driver / Nopol…')}</div>
+    <div id="tblWrap">${dispatchTableHtml()}</div>`;
+  };
   VIEWS.dispatch_bind = () => {
     $('#addDisp').onclick = () => dispatchForm();
-    $$('#view [data-edit]').forEach(b => b.onclick = () => dispatchForm(find('dispatches', b.dataset.edit)));
-    $$('#view [data-sj]').forEach(b => b.onclick = () => { const d = find('dispatches', b.dataset.sj); const ex = S.sj.find(s => s.dispatchId === d.id || s.orderId === d.orderId); sjForm(ex || null, d); });
-    $$('#view [data-unlock]').forEach(b => b.onclick = () => {
+    bindTblShell('dispatch');
+  };
+  function bindDispActions(root) {
+    $$('[data-edit]', root).forEach(b => b.onclick = () => dispatchForm(find('dispatches', b.dataset.edit)));
+    $$('[data-sj]', root).forEach(b => b.onclick = () => { const d = find('dispatches', b.dataset.sj); const ex = S.sj.find(s => s.dispatchId === d.id || s.orderId === d.orderId); sjForm(ex || null, d); });
+    $$('[data-unlock]', root).forEach(b => b.onclick = () => {
       if (!confirm('Buka kunci perangkat tugas ini? Perangkat driver berikutnya yang memproses tugas akan mengunci ulang otomatis.')) return;
       const d = find('dispatches', b.dataset.unlock); d.lockDevice = null; d.lockAt = null; save(); go('dispatch'); toast('🔓 Otorisasi dibuka — driver dapat memproses tugas dari perangkat barunya');
     });
-    $$('#view [data-cancel]').forEach(b => b.onclick = () => { if (confirm('Batalkan penugasan ini? Surat jalan terkait yang belum selesai ikut dibatalkan.')) { const d = find('dispatches', b.dataset.cancel); d.status = 'batal'; S.sj.filter(s => s.dispatchId === d.id && s.status !== 'selesai' && s.status !== 'batal').forEach(s => s.status = 'batal'); save(); go('dispatch'); toast('Penugasan & surat jalan terkait dibatalkan'); } });
-    $$('#view [data-ddel]').forEach(b => b.onclick = () => {
+    $$('[data-cancel]', root).forEach(b => b.onclick = () => { if (confirm('Batalkan penugasan ini? Surat jalan terkait yang belum selesai ikut dibatalkan.')) { const d = find('dispatches', b.dataset.cancel); d.status = 'batal'; S.sj.filter(s => s.dispatchId === d.id && s.status !== 'selesai' && s.status !== 'batal').forEach(s => s.status = 'batal'); save(); go('dispatch'); toast('Penugasan & surat jalan terkait dibatalkan'); } });
+    $$('[data-ddel]', root).forEach(b => b.onclick = () => {
       const id = b.dataset.ddel;
       if (S.sj.some(s => s.dispatchId === id)) return toast('Penugasan sudah punya Surat Jalan — hapus surat jalannya dulu', true);
       if (confirm('Hapus penugasan ini permanen?')) { S.dispatches = S.dispatches.filter(d => d.id !== id); save(); go('dispatch'); toast('Penugasan dihapus'); }
     });
-  };
+  }
   function dispatchForm(d = {}) {
     const isNew = !d.id;
     const orderArmada = (find('orders', d.orderId) || {}).armada || '';
@@ -776,31 +926,49 @@
   };
 
   /* ===================== SURAT JALAN ===================== */
-  function sjTable(list) {
+  function sjFiltered() {
+    const st = TBL.sj, q = norm(st.q);
+    const list = isDriver() ? S.sj.filter(s => s.driverId === USER.id) : S.sj;
+    return list.slice().reverse().filter(s => {
+      if (st.f === 'selesai' && s.status !== 'selesai') return false;
+      if (st.f === 'jalan' && s.status !== 'jalan' && s.status !== 'tiba') return false;
+      if (st.f === 'belum' && sjInvoices(s.id).length) return false;
+      if (!q) return true;
+      const drv = find('users', s.driverId)?.name || s.driverName || '';
+      return norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q) || norm(custName(s.customerId)).includes(q) || norm(drv).includes(q) || norm(s.plate).includes(q);
+    });
+  }
+  function sjTableHtml() {
+    const rows = sjFiltered(), slice = pageSlice('sj', rows);
     const showOngkos = !isDriver();
-    return `<div class="rec-list">${list.slice().reverse().map(s => `<div class="rec-card">
-      <div class="rec-head"><div><strong>${esc(s.no)}</strong><div class="muted">${fmtDate(s.date)} · ${esc(custName(s.customerId))} · Ref ${esc(sjSI(s) || '-')}</div></div>${badge(STATUS.sj, s.status)}</div>
-      <div class="rec-body">
-        <div class="rec-field"><span>Tujuan</span><strong>${destLabel(s)}</strong></div>
-        <div class="rec-field"><span>Driver</span><strong>${esc(find('users', s.driverId)?.name || s.driverName || '-')}${s.plate ? ' · ' + esc(s.plate) : ''}${s.driverPhone ? ' · ' + esc(s.driverPhone) : ''}</strong></div>
-        ${showOngkos ? `<div class="rec-field"><span>Ongkir</span><strong class="money">${rp(s.ongkos)}</strong></div>` : ''}
-      </div>
-      <div class="rec-actions"><button class="btn btn-sm" data-view="${s.id}">Detail</button><button class="btn btn-sm btn-navy" data-print="${s.id}">Cetak Driver</button><button class="btn btn-sm" data-sjpdf="${s.id}">⬇ PDF Driver</button>${!isDriver() ? `<button class="btn btn-sm" data-printo="${s.id}">Cetak+Ongkos</button><button class="btn btn-sm" data-sjpdfo="${s.id}">⬇ PDF+Ongkos</button><button class="btn btn-sm" data-sjedit="${s.id}">Edit</button>${canDelete() ? `<button class="btn btn-sm btn-danger" data-sjdel="${s.id}">Hapus</button>` : ''}` : ''}</div>
-    </div>`).join('') || '<div class="empty">Belum ada surat jalan</div>'}</div>`;
+    const base = (TBL.sj.page - 1) * PAGE_PER;
+    const tr = slice.map((s, i) => { const drv = find('users', s.driverId)?.name || s.driverName || '-';
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-view', s.id, s.no)}</td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td><td>${esc(s.dest || '-')}</td><td>${drv === '-' ? '<span class="muted">-</span>' : esc(drv)}</td>${showOngkos ? `<td class="money">${rp(Number(s.ongkos) || 0)}</td>` : ''}<td>${badge(STATUS.sj, s.status)}</td><td>${actBtn('sj', s.id)}</td></tr>`; }).join('');
+    const mc = slice.map((s, i) => { const drv = find('users', s.driverId)?.name || s.driverName || '-';
+      return mCard(base + i + 1, badge(STATUS.sj, s.status), `<strong>${esc(s.dest || '-')}</strong>${showOngkos ? ' · ' + rp(Number(s.ongkos) || 0) : ''}`, `${fmtDate(s.date)} · ${esc(drv)}`, actBtn('sj', s.id)); }).join('');
+    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No SJ</th><th>Tanggal</th><th>Pelanggan</th><th>Tujuan</th><th>Driver</th>${showOngkos ? '<th>Ongkir</th>' : ''}<th>Status</th><th>Aksi</th></tr></thead>
+      <tbody>${tr || '<tr><td colspan="9"><div class="empty">Tidak ada data cocok</div></td></tr>'}</tbody></table>
+      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('sj', rows.length)}`;
   }
   VIEWS.sj = () => {
     const list = isDriver() ? S.sj.filter(s => s.driverId === USER.id) : S.sj;
-    return `<div class="toolbar">${!isDriver() ? '<div class="spacer"></div><button class="btn btn-navy" id="addSj">+ Surat Jalan</button>' : ''}</div>` + sjTable(list);
+    const ongkir = list.filter(s => s.status !== 'batal').reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Total: ${list.length} | Terkirim: ${list.filter(s => s.status === 'selesai').length} | Dalam Perjalanan: ${list.filter(s => s.status === 'jalan' || s.status === 'tiba').length}${!isDriver() ? ' | Total Ongkir: ' + rp(ongkir) : ''}</div><div class="spacer"></div>${!isDriver() ? '<button class="btn btn-orange btn-sm" id="addSj">+ Surat Jalan</button>' : ''}</div>
+    <div class="toolbar" style="flex-wrap:wrap">${gfChips('sj', [['semua', 'Semua'], ['selesai', 'Selesai'], ['jalan', 'Dalam Perjalanan'], ['belum', 'Belum Ditagih']])}<div class="spacer"></div>${gfSearch('sj', 'Search No SJ / SI / Tujuan / Driver…')}</div>
+    <div id="tblWrap">${sjTableHtml()}</div>`;
   };
   VIEWS.sj_bind = () => {
     $('#addSj') && ($('#addSj').onclick = () => sjForm());
-    $$('#view [data-print]').forEach(b => b.onclick = () => printSJ(b.dataset.print, false));
-    $$('#view [data-sjpdf]').forEach(b => b.onclick = () => downloadSJ(b.dataset.sjpdf, false));
-    $$('#view [data-printo]').forEach(b => b.onclick = () => printSJ(b.dataset.printo, true));
-    $$('#view [data-sjpdfo]').forEach(b => b.onclick = () => downloadSJ(b.dataset.sjpdfo, true));
-    $$('#view [data-view]').forEach(b => b.onclick = () => sjDetail(b.dataset.view));
-    $$('#view [data-sjedit]').forEach(b => b.onclick = () => sjForm(find('sj', b.dataset.sjedit)));
-    $$('#view [data-sjdel]').forEach(b => b.onclick = async () => {
+    bindTblShell('sj');
+  };
+  function bindSjActions(root) {
+    $$('[data-print]', root).forEach(b => b.onclick = () => printSJ(b.dataset.print, false));
+    $$('[data-sjpdf]', root).forEach(b => b.onclick = () => downloadSJ(b.dataset.sjpdf, false));
+    $$('[data-printo]', root).forEach(b => b.onclick = () => printSJ(b.dataset.printo, true));
+    $$('[data-sjpdfo]', root).forEach(b => b.onclick = () => downloadSJ(b.dataset.sjpdfo, true));
+    $$('[data-view]', root).forEach(b => b.onclick = () => sjDetail(b.dataset.view));
+    $$('[data-sjedit]', root).forEach(b => b.onclick = () => sjForm(find('sj', b.dataset.sjedit)));
+    $$('[data-sjdel]', root).forEach(b => b.onclick = async () => {
       const id = b.dataset.sjdel; const s = find('sj', id);
       if (!s) return;
       const linked = sjInvoices(id);
@@ -810,7 +978,7 @@
       for (const m of await DB.listMedia(id)) await DB.delMedia(m.id);
       save(); go(CUR); toast('Surat jalan dihapus');
     });
-  };
+  }
   function sjForm(s = {}, disp) {
     const isNew = !s.id;
     const d = disp || (s.dispatchId ? find('dispatches', s.dispatchId) : null);
@@ -1345,47 +1513,72 @@
 
   /* ===================== INVOICE & PENAGIHAN ===================== */
   const invStatus = { belum: ['Draf', 'b-wait'], terkirim: ['Ditagih', 'b-prog'], lunas: ['Lunas', 'b-lunas'] };
-  const invBadge = (s) => { const v = invStatus[s] || invStatus.belum; return `<span class="badge ${v[1]}">${v[0]}</span>`; };
+  const invUninv = () => S.sj.filter(s => s.status !== 'batal' && !sjInvoices(s.id).length);
+  const invMatch = (i, q) => !q || norm(i.no).includes(q) || norm(i.ref).includes(q) || norm(custName(i.customerId)).includes(q) || (i.sjIds || []).some(sid => { const s = find('sj', sid); return s && (norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q)); });
+  function invoicesFiltered() {
+    const st = TBL.invoices, q = norm(st.q);
+    if (st.f === 'uninv') return invUninv().slice().reverse().filter(s => !q || norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q) || norm(custName(s.customerId)).includes(q)).map(s => ({ uninv: true, s }));
+    return S.invoices.slice().reverse().filter(i => {
+      if (st.f === 'belum' && i.status === 'lunas') return false;
+      if (st.f === 'lunas' && i.status !== 'lunas') return false;
+      return invMatch(i, q);
+    }).map(i => ({ uninv: false, i }));
+  }
+  const payBadge = (i) => i.status === 'lunas' ? '<span class="badge b-lunas">✓ Lunas</span>' : '<span class="badge b-belum">Belum Lunas</span>';
+  function invoicesTableHtml() {
+    const rows = invoicesFiltered(), slice = pageSlice('invoices', rows);
+    const base = (TBL.invoices.page - 1) * PAGE_PER;
+    const tr = slice.map((r, i) => {
+      if (r.uninv) { const s = r.s;
+        return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td><span class="muted">-</span></td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td><td>${linkBtn('data-view', s.id, s.no)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><span class="muted">-</span></td><td><span class="badge b-wait">Belum Ditagih</span></td><td>${actBtn('uninv', s.id)}</td></tr>`; }
+      const i2 = r.i; const sjs = (i2.sjIds || []).map(x => find('sj', x)).filter(Boolean);
+      const sjLabel = sjs.length ? sjs[0].no + (sjs.length > 1 ? ' +' + (sjs.length - 1) : '') : (i2.ref || '-');
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-idetail', i2.id, i2.no)}</td><td>${fmtDate(i2.date)}</td><td>${esc(custName(i2.customerId))}</td><td>${esc(sjLabel)}</td><td class="money">${rp(i2.total || i2.amount)}</td><td class="money">${rp(i2.pph23Amt || 0)}</td><td>${payBadge(i2)}</td><td>${actBtn('invoices', i2.id)}</td></tr>`;
+    }).join('');
+    const mc = slice.map((r, i) => {
+      if (r.uninv) { const s = r.s; return mCard(base + i + 1, '<span class="badge b-wait">Belum Ditagih</span>', `<strong>${esc(s.dest || '-')}</strong> · ${rp(Number(s.ongkos) || 0)}`, `${fmtDate(s.date)} · ${esc(s.no)}`, actBtn('uninv', s.id)); }
+      const i2 = r.i; return mCard(base + i + 1, payBadge(i2), `<strong>${esc(i2.no)}</strong> · ${rp(i2.total || i2.amount)}`, `${fmtDate(i2.date)} · ${esc(custName(i2.customerId))}`, actBtn('invoices', i2.id));
+    }).join('');
+    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Jumlah Tagihan</th><th>PPh 23</th><th>Status Bayar</th><th>Aksi</th></tr></thead>
+      <tbody>${tr || '<tr><td colspan="9"><div class="empty">Tidak ada data cocok</div></td></tr>'}</tbody></table>
+      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('invoices', rows.length)}`;
+  }
   VIEWS.invoices = () => {
-    const blm = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + (b.total || b.amount), 0);
-    const lst = S.invoices.filter(i => i.status === 'lunas').reduce((a, b) => a + (b.total || b.amount), 0);
+    const blm = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + (Number(b.amount) || 0), 0);
+    const lst = S.invoices.filter(i => i.status === 'lunas').reduce((a, b) => a + (Number(b.amount) || 0), 0);
     const pphTotal = S.invoices.reduce((a, b) => a + (b.pph23Amt || 0), 0);
-    const uninv = S.sj.filter(s => s.status !== 'batal' && !sjInvoices(s.id).length);
+    const uninv = invUninv();
     const uninvVal = uninv.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
-    const q = norm(INV_SEARCH);
-    const matchInv = (i) => !q || norm(i.no).includes(q) || norm(i.ref).includes(q) || norm(custName(i.customerId)).includes(q) || (i.sjIds || []).some(sid => { const s = find('sj', sid); return s && (norm(s.no).includes(q) || norm(sjSI(s)).includes(q)); });
-    const invRows = S.invoices.filter(matchInv).slice().reverse();
-    return `<div class="toolbar"><div class="pill">Belum Lunas: ${rp(blm)}</div><div class="pill">Sudah Lunas: ${rp(lst)}</div><div class="pill">PPh 23 Dipungut: ${rp(pphTotal)}</div><div class="pill" style="border-color:var(--orange);color:var(--orange)">Belum Ditagih: ${rp(uninvVal)} (${uninv.length} SJ)</div><div class="spacer"></div><button class="btn btn-navy" id="addInv">+ Buat Invoice</button></div>
-    <div class="field" style="margin-bottom:12px"><input id="invSearch" placeholder="🔎 Cari Invoice: No. Invoice ATN, No. SI TRITEGUH (SIO…), No. SJ, atau pelanggan…" value="${esc(INV_SEARCH)}"></div>
-    ${uninv.length ? `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--orange)">
-      <div class="section-title">Pengiriman Belum Ditagih — ${uninv.length} Surat Jalan · ${rp(uninvVal)}</div>
-      <div class="tbl-wrap"><table><thead><tr><th>No. SJ</th><th>Tgl</th><th>Ref/SI</th><th>Tujuan</th><th>Ongkos</th><th></th></tr></thead>
-      <tbody>${uninv.slice().reverse().map(s => `<tr><td><strong>${esc(s.no)}</strong></td><td>${fmtDate(s.date)}</td><td>${esc(sjRef(s) || '-')}</td><td>${esc(s.dest)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><button class="btn btn-sm btn-navy" data-uninv="${s.id}">→ Invoice</button></td></tr>`).join('')}</tbody></table></div>
-    </div>` : ''}
-    <div class="tbl-wrap"><table class="inv-table"><colgroup><col style="width:5%"><col style="width:22%"><col style="width:48%"><col style="width:25%"></colgroup>
-    <thead><tr><th>No.</th><th>Ref (SJ / SI)</th><th>Uraian</th><th>Jumlah</th></tr></thead>
-    <tbody>${(() => {
-      let rows = '', n = 0;
-      invRows.forEach(i => {
-        const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean);
-        rows += `<tr class="inv-group"><td colspan="4"><div class="inv-group-head"><strong>${esc(i.no)}</strong><span class="muted">${fmtDate(i.date)} · ${esc(custName(i.customerId))} · JT ${fmtDate(i.due)}</span>${invBadge(i.status)}${i.status === 'lunas' && i.payRef ? `<span class="muted">Ref: ${esc(i.payRef)}</span>` : ''}${auditTag(i)}<span class="spacer"></span><span class="row-actions"><button class="btn btn-sm btn-navy" data-print="${i.id}">Cetak</button><button class="btn btn-sm" data-invpdf="${i.id}">⬇ PDF</button><button class="btn btn-sm" data-edit="${i.id}">Edit</button>${i.status !== 'lunas' ? `<button class="btn btn-sm" data-pay="${i.id}">Lunasi</button>` : ''}${canDelete() ? `<button class="btn btn-sm btn-danger" data-del="${i.id}">Hapus</button>` : ''}</span></div></td></tr>`;
-        if (sjs.length) {
-          sjs.forEach(s => { n++; rows += `<tr><td class="inv-no">${n}</td><td class="inv-ref"><span class="r-sj">${esc(s.no)}</span><span class="r-si">${esc(siLabel(s))}</span></td><td class="inv-desc">Kirim ${esc(s.origin)} – ${destLabel(s)}${s.cargo ? ' — ' + esc(s.cargo) : ''}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td></tr>`; });
-        } else { n++; rows += `<tr><td class="inv-no">${n}</td><td class="inv-ref"><span class="r-sj">${esc(i.ref || i.no)}</span></td><td class="inv-desc">${esc(i.desc || 'Jasa pengiriman')}</td><td class="money">${rp(i.amount)}</td></tr>`; }
-      });
-      return rows || '<tr><td colspan="4"><div class="empty">Belum ada invoice</div></td></tr>';
-    })()}</tbody></table></div>`;
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Belum Lunas: ${rp(blm)}</div><div class="pill">Sudah Lunas: ${rp(lst)}</div><div class="pill">PPh 23: ${rp(pphTotal)}</div><div class="pill" style="border-color:var(--orange);color:var(--orange)">Belum Ditagih: ${rp(uninvVal)} (${uninv.length} SJ)</div><div class="spacer"></div><button class="btn btn-orange btn-sm" id="addInv">+ Invoice</button></div>
+    <div class="toolbar" style="flex-wrap:wrap">${gfChips('invoices', [['semua', 'Semua'], ['belum', 'Belum Lunas'], ['lunas', 'Sudah Lunas'], ['uninv', 'Belum Ditagih']])}<div class="spacer"></div>${gfSearch('invoices', 'Search No Invoice / SI / SJ / Pelanggan…')}</div>
+    <div id="tblWrap">${invoicesTableHtml()}</div>`;
   };
   VIEWS.invoices_bind = () => {
-    const is = $('#invSearch'); if (is) is.addEventListener('input', () => { INV_SEARCH = is.value; const pos = is.selectionStart; go('invoices'); const ni = $('#invSearch'); if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} } });
     $('#addInv').onclick = () => invoiceForm();
-    $$('#view [data-uninv]').forEach(b => b.onclick = () => { const s = find('sj', b.dataset.uninv); invoiceForm({ customerId: s.customerId, sjIds: [s.id], date: s.date }); });
-    $$('#view [data-edit]').forEach(b => b.onclick = () => invoiceForm(find('invoices', b.dataset.edit)));
-    $$('#view [data-print]').forEach(b => b.onclick = () => printInvoice(b.dataset.print));
-    $$('#view [data-invpdf]').forEach(b => b.onclick = () => downloadInvoice(b.dataset.invpdf));
-    $$('#view [data-pay]').forEach(b => b.onclick = () => paymentForm(find('invoices', b.dataset.pay)));
-    $$('#view [data-del]').forEach(b => b.onclick = () => { if (confirm('Hapus invoice?')) { S.invoices = S.invoices.filter(i => i.id !== b.dataset.del); save(); go('invoices'); } });
+    bindTblShell('invoices');
   };
+  function bindInvActions(root) {
+    $$('[data-uninv]', root).forEach(b => b.onclick = () => { const s = find('sj', b.dataset.uninv); invoiceForm({ customerId: s.customerId, sjIds: [s.id], date: s.date }); });
+    $$('[data-edit]', root).forEach(b => b.onclick = () => invoiceForm(find('invoices', b.dataset.edit)));
+    $$('[data-print]', root).forEach(b => b.onclick = () => printInvoice(b.dataset.print));
+    $$('[data-invpdf]', root).forEach(b => b.onclick = () => downloadInvoice(b.dataset.invpdf));
+    $$('[data-pay]', root).forEach(b => b.onclick = () => paymentForm(find('invoices', b.dataset.pay)));
+    $$('[data-view]', root).forEach(b => b.onclick = () => sjDetail(b.dataset.view));
+    $$('[data-del]', root).forEach(b => b.onclick = () => { if (confirm('Hapus invoice?')) { S.invoices = S.invoices.filter(i => i.id !== b.dataset.del); save(); go('invoices'); } });
+  }
+  function invDetail(id) {
+    const i = find('invoices', id); if (!i) return;
+    const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean);
+    const row = (l, v) => `<tr><td style="width:40%">${l}</td><td><strong>${esc(v ?? '-')}</strong></td></tr>`;
+    modal('Detail Invoice — ' + i.no, `
+      <table>${row('No Invoice', i.no)}${row('Tanggal', fmtDate(i.date))}${row('Jatuh Tempo', fmtDate(i.due))}${row('Pelanggan', custName(i.customerId))}${row('Ref', i.ref)}${row('Nilai Jasa (DPP)', rp(i.amount))}${row('PPN', rp(i.ppnAmt || 0))}${row('PPh 23', rp(i.pph23Amt || 0))}${row('Total Tagihan', rp(i.total || i.amount))}${row('Status', i.status === 'lunas' ? 'Lunas' : 'Belum Lunas')}${i.payRef ? row('Ref Pembayaran', i.payRef) : ''}${i.paidAt ? row('Tgl Bayar', fmtDate(i.paidAt)) : ''}</table>
+      ${sjs.length ? `<div class="section-title" style="margin-top:12px">Surat Jalan Ditagih</div><table>${sjs.map(s => `<tr><td>${esc(s.no)}</td><td>${esc(s.dest)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td></tr>`).join('')}</table>` : ''}
+      <div class="form-actions"><button class="btn" id="mCancel">Tutup</button><button class="btn" data-print="${id}">Cetak</button><button class="btn" data-invpdf="${id}">PDF</button><button class="btn btn-orange" data-edit="${id}">Edit</button>${i.status !== 'lunas' ? `<button class="btn btn-navy" data-pay="${id}">Lunasi</button>` : ''}</div>`, () => {
+      $('#mCancel').onclick = closeModal;
+      bindInvActions($('#modalBody'));
+      $$('#modalBody [data-print],#modalBody [data-invpdf],#modalBody [data-edit],#modalBody [data-pay]').forEach(b => b.addEventListener('click', () => setTimeout(closeModal, 0)));
+    });
+  }
   const TAX = () => ({ pph: (S.tax && S.tax.pph23Rate) || 2, ppn: (S.tax && S.tax.ppnRate) || 1.1 });
   function invoiceForm(i = {}) {
     const t = TAX();

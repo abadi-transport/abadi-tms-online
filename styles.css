@@ -509,3 +509,57 @@ nav{padding:6px 0}
 #view .pel-table td:first-child{text-align:left}
 #view .pel-table td:nth-child(5){text-align:center}
 @media(max-width:900px){.arm-grid{grid-template-columns:1fr}}
+
+/* ============================================================
+   ASI v49 — Tampilan ringkas ala GarudaFood (24 Des 2026).
+   Hanya cara tampil; data & logika beku. Palet tetap Navy+Orange.
+   ============================================================ */
+/* Sidebar: header kategori NAVY teks putih; anak putih indent; slide 250ms */
+.nav-sec-head{background:var(--navy);color:#fff;font-size:12px;font-weight:700;letter-spacing:.04em;padding:11px 14px}
+.nav-sec-head:hover{background:var(--navy-d)}
+.nav-sec-ico{font-size:13px}
+.nav-chev{margin-left:auto;color:#fff;font-size:13px;transition:transform .25s ease}
+.nav-sec-body{transition:max-height .25s ease}
+.nav-item.nav-kid{padding-left:30px;background:#fff;color:var(--text);font-size:13px}
+.nav-item.nav-kid:hover{background:var(--bg)}
+.nav-item.nav-dash{font-weight:700;color:var(--navy)}
+.nav-arrow{display:none}
+
+/* Tabel ringkas GarudaFood: header navy, zebra, teks 13px */
+.gf-wrap{border-radius:8px}
+.gf-table{font-size:13px}
+#view .gf-table th{background:var(--navy);color:#fff;font-size:12px;font-weight:700;padding:9px 8px;text-align:left;white-space:nowrap}
+#view .gf-table td{padding:8px;font-size:13px;border-bottom:1px solid var(--line);vertical-align:middle}
+#view .gf-table tbody tr:nth-child(even) td{background:#F8F9FB}
+#view .gf-table tbody tr:hover td{background:#F0F4F9}
+#view .gf-table td.gf-no{text-align:center;color:var(--muted);width:36px}
+#view .gf-table td.money{white-space:nowrap;font-weight:600;color:var(--navy)}
+.gf-link{background:none;border:none;padding:0;color:var(--navy);font-weight:700;font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.gf-link:hover{color:var(--orange)}
+.gf-act{min-width:30px;font-weight:800}
+/* Pagination ala GarudaFood: bar abu, nomor kiri, info kanan, aktif orange */
+.gf-pager{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-top:none;border-radius:0 0 8px 8px;padding:8px 10px}
+.pg-nums{display:flex;gap:4px;flex-wrap:wrap}
+.pg-num{min-width:28px;padding:4px 8px;border:1px solid var(--line);background:#fff;border-radius:6px;font-size:12.5px;font-weight:600;color:var(--text);cursor:pointer}
+.pg-num:hover{border-color:var(--orange)}
+.pg-num.pg-on{background:var(--orange);border-color:var(--orange);color:#fff;font-weight:800}
+.pg-info{margin-left:auto;font-size:12px;color:var(--muted)}
+.pg-out{opacity:0;transition:opacity .15s ease}
+/* Menu aksi ⋮ */
+.action-list{display:flex;flex-direction:column;gap:8px}
+.action-list .btn{width:100%;text-align:left;padding:11px 14px}
+/* HP: tabel jadi card kecil 3 baris */
+.m-cards{display:none}
+.m-card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+.m-r1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.m-no{font-size:11px;color:var(--muted);font-weight:700}
+.m-r2{font-size:13px;margin-top:6px}
+.m-r3{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:6px}
+.m-act{margin-left:auto}
+@media(max-width:900px){
+  .gf-table{display:none}
+  .m-cards{display:block}
+  .gf-pager{border-top:1px solid var(--line);border-radius:8px}
+}
+/* Badge Lunas hijau centang ala OK GarudaFood (permintaan eksplisit) */
+.b-lunas{background:#E6F4EA;color:#1E7D32}
