@@ -563,3 +563,8 @@ nav{padding:6px 0}
 }
 /* Badge Lunas hijau centang ala OK GarudaFood (permintaan eksplisit) */
 .b-lunas{background:#E6F4EA;color:#1E7D32}
+/* Tab Aktif / Riwayat (v50) */
+.gf-tabs{display:flex;gap:6px}
+.gf-tab{padding:7px 16px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
+.gf-tab:hover{border-color:var(--orange)}
+.gf-tab.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}

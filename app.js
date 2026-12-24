@@ -474,7 +474,7 @@
 
   /* ===================== TABEL RINGKAS ala GarudaFood (tampilan saja — data beku) ===================== */
   const PAGE_PER = 10;
-  const TBL = { orders: { page: 1, q: '', f: 'semua' }, dispatch: { page: 1, q: '', f: 'semua' }, sj: { page: 1, q: '', f: 'semua' }, invoices: { page: 1, q: '', f: 'semua' } };
+  const TBL = { orders: { page: 1, q: '', tab: 'aktif' }, dispatch: { page: 1, q: '', tab: 'aktif' }, sj: { page: 1, q: '', f: 'semua' }, invoices: { page: 1, q: '', f: 'semua' } };
   function gfPager(kind, total) {
     const pages = Math.max(1, Math.ceil(total / PAGE_PER));
     const st = TBL[kind]; if (st.page > pages) st.page = pages;
@@ -485,6 +485,7 @@
   }
   const pageSlice = (kind, rows) => { const st = TBL[kind]; const pages = Math.max(1, Math.ceil(rows.length / PAGE_PER)); if (st.page > pages) st.page = pages; return rows.slice((st.page - 1) * PAGE_PER, st.page * PAGE_PER); };
   const gfChips = (kind, opts) => `<div class="chip-row" style="margin:0">${opts.map(([f, l]) => `<button class="chip ${TBL[kind].f === f ? 'active' : ''}" data-tf="${f}">${l}</button>`).join('')}</div>`;
+  const gfTabs = (kind, opts) => `<div class="gf-tabs">${opts.map(([t, l]) => `<button class="gf-tab ${TBL[kind].tab === t ? 'on' : ''}" data-tab="${t}">${l}</button>`).join('')}</div>`;
   const gfSearch = (kind, ph) => `<input id="tblSearch" class="search" placeholder="${ph}" value="${esc(TBL[kind].q)}">`;
   const actBtn = (kind, id) => `<button class="btn btn-sm gf-act" data-act="${kind}:${id}" title="Aksi">⋮</button>`;
   const noCell = (n) => `<td class="gf-no">${n}</td>`;
@@ -511,6 +512,7 @@
   }
   function bindTblShell(kind) {
     $$('#view [data-tf]').forEach(b => b.onclick = () => { TBL[kind].f = b.dataset.tf; TBL[kind].page = 1; $$('#view [data-tf]').forEach(x => x.classList.toggle('active', x.dataset.tf === TBL[kind].f)); refreshTbl(kind); });
+    $$('#view [data-tab]').forEach(b => b.onclick = () => { TBL[kind].tab = b.dataset.tab; TBL[kind].page = 1; $$('#view [data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === TBL[kind].tab)); refreshTbl(kind); });
     const s = $('#tblSearch'); if (s) s.oninput = () => { TBL[kind].q = s.value; TBL[kind].page = 1; refreshTbl(kind); };
     bindTbl(kind);
   }
@@ -562,35 +564,40 @@
   let PAY_SEARCH = '';
   const ordIsDone = (o) => o.status === 'selesai' || o.status === 'batal';
   const ordSJ = (o) => S.sj.find(s => s.orderId === o.id);
-  const ordUninv = (o) => { const s = ordSJ(o); return !s || !sjInvoices(s.id).length; };
   function ordersFiltered() {
     const st = TBL.orders, q = norm(st.q);
     return S.orders.slice().reverse().filter(o => {
-      if (st.f === 'selesai' && o.status !== 'selesai') return false;
-      if (st.f === 'jalan' && !['jalan', 'tiba'].includes(o.status)) return false;
-      if (st.f === 'belum' && !ordUninv(o)) return false;
+      const done = ordIsDone(o);
+      if (st.tab === 'aktif' && done) return false;
+      if (st.tab === 'riwayat' && !done) return false;
       if (!q) return true;
       const d = S.dispatches.find(x => x.orderId === o.id && x.status !== 'batal');
       const drv = (d && (find('users', d.driverId)?.name || d.driverName)) || '';
       return norm(o.si || o.ref).includes(q) || norm(o.dest).includes(q) || norm(custName(o.customerId)).includes(q) || norm(drv).includes(q);
     });
   }
+  /* Ongkir per baris dari SJ asli (bukan Rp 0); kosong tampil "-" */
+  const ordOngkir = (o) => { const s = ordSJ(o); const v = s ? (Number(s.ongkos) || 0) : (Number(o.ongkos) || 0); return v || 0; };
   function ordersTableHtml() {
     const rows = ordersFiltered(), slice = pageSlice('orders', rows);
     const showOngkos = !isDriver();
     const base = (TBL.orders.page - 1) * PAGE_PER;
-    const tr = slice.map((o, i) => { const d = S.dispatches.find(x => x.orderId === o.id && x.status !== 'batal'); const drv = (d && (find('users', d.driverId)?.name || d.driverName)) || '-';
-      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-odetail', o.id, o.si || o.ref || '-')}</td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td><td>${esc(o.dest || '-')}</td><td>${esc(o.armada || '-')}</td><td>${esc(o.qty || '-')}</td>${showOngkos ? `<td class="money">${rp(Number(o.ongkos) || 0)}</td>` : ''}<td>${badge(STATUS.order, o.status)}</td><td>${isDriver() ? '' : actBtn('orders', o.id)}</td></tr>`; }).join('');
-    const mc = slice.map((o, i) => mCard(base + i + 1, badge(STATUS.order, o.status), `<strong>${esc(o.dest || '-')}</strong>${showOngkos ? ' · ' + rp(Number(o.ongkos) || 0) : ''}`, `${fmtDate(o.date)} · ${esc(custName(o.customerId))}`, isDriver() ? '' : actBtn('orders', o.id))).join('');
-    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Pesanan</th><th>Tanggal</th><th>Pelanggan</th><th>Tujuan</th><th>Kendaraan</th><th>Berat</th>${showOngkos ? '<th>Ongkir</th>' : ''}<th>Status</th><th>Aksi</th></tr></thead>
-      <tbody>${tr || `<tr><td colspan="10"><div class="empty">Tidak ada data cocok</div></td></tr>`}</tbody></table>
-      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('orders', rows.length)}`;
+    const emptyMsg = TBL.orders.tab === 'aktif' ? 'Tidak ada pesanan aktif. Semua sudah terkirim dan pindah ke Surat Jalan & Invoice.' : 'Tidak ada data cocok';
+    const tr = slice.map((o, i) => { const ong = ordOngkir(o);
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-odetail', o.id, o.si || o.ref || '-')}</td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td><td>${esc(o.dest || '-')}</td>${showOngkos ? `<td class="money">${ong ? rp(ong) : '<span class="muted">-</span>'}</td>` : ''}<td>${badge(STATUS.order, o.status)}</td><td>${isDriver() ? '' : actBtn('orders', o.id)}</td></tr>`; }).join('');
+    const mc = slice.map((o, i) => { const ong = ordOngkir(o);
+      return mCard(base + i + 1, badge(STATUS.order, o.status), `<strong>${esc(o.dest || '-')}</strong>${showOngkos ? ' · ' + (ong ? rp(ong) : '-') : ''}`, `${fmtDate(o.date)} · ${esc(custName(o.customerId))}`, isDriver() ? '' : actBtn('orders', o.id)); }).join('');
+    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Pesanan SI</th><th>Tanggal</th><th>Pelanggan</th><th>Tujuan</th>${showOngkos ? '<th>Ongkir</th>' : ''}<th>Status</th><th>Aksi</th></tr></thead>
+      <tbody>${tr || `<tr><td colspan="8"><div class="empty">${emptyMsg}</div></td></tr>`}</tbody></table>
+      <div class="m-cards">${mc || `<div class="empty">${emptyMsg}</div>`}</div></div>${gfPager('orders', rows.length)}`;
   }
   VIEWS.orders = () => {
     const all = S.orders;
-    const ongkir = all.filter(o => o.status !== 'batal').reduce((a, o) => a + (Number(o.ongkos) || 0), 0);
-    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Total: ${all.length} | Selesai: ${all.filter(o => o.status === 'selesai').length} | Dalam Perjalanan: ${all.filter(o => ['jalan', 'tiba'].includes(o.status)).length} | Total Ongkir: ${rp(ongkir)}</div><div class="spacer"></div>${isDriver() ? '<div class="pill">Mode lihat</div>' : '<button class="btn btn-orange btn-sm" id="addOrder">+ Pesanan</button>'}</div>
-    <div class="toolbar" style="flex-wrap:wrap">${gfChips('orders', [['semua', 'Semua'], ['selesai', 'Selesai'], ['jalan', 'Dalam Perjalanan'], ['belum', 'Belum Ditagih']])}<div class="spacer"></div>${gfSearch('orders', 'Search No / Tujuan / Driver / Pelanggan…')}</div>
+    const aktif = all.filter(o => !ordIsDone(o)).length;
+    const jalan = all.filter(o => ['jalan', 'tiba'].includes(o.status)).length;
+    const riwayat = all.filter(ordIsDone).length;
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Pesanan Aktif: ${aktif} | Dalam Perjalanan: ${jalan} | Riwayat Terkirim: ${riwayat}</div><div class="spacer"></div>${isDriver() ? '<div class="pill">Mode lihat</div>' : '<button class="btn btn-orange btn-sm" id="addOrder">+ Pesanan</button>'}</div>
+    <div class="toolbar" style="flex-wrap:wrap">${gfTabs('orders', [['aktif', 'Aktif'], ['riwayat', 'Riwayat Terkirim']])}<div class="spacer"></div>${gfSearch('orders', 'Search No SI / Tujuan / Driver / Pelanggan…')}</div>
     <div id="tblWrap">${ordersTableHtml()}</div>`;
   };
 
@@ -762,9 +769,9 @@
   function dispatchFiltered() {
     const st = TBL.dispatch, q = norm(st.q);
     return S.dispatches.slice().reverse().filter(d => {
-      if (st.f === 'selesai' && d.status !== 'selesai') return false;
-      if (st.f === 'jalan' && (d.status === 'selesai' || d.status === 'batal' || d.status === 'pending')) return false;
-      if (st.f === 'menunggu' && d.status !== 'pending') return false;
+      const done = d.status === 'selesai' || d.status === 'batal';
+      if (st.tab === 'aktif' && done) return false;
+      if (st.tab === 'riwayat' && !done) return false;
       if (!q) return true;
       const o = find('orders', d.orderId); const s = S.sj.find(x => x.dispatchId === d.id || (o && x.orderId === o.id));
       const drv = find('users', d.driverId)?.name || d.driverName || '';
@@ -774,20 +781,24 @@
   function dispatchTableHtml() {
     const rows = dispatchFiltered(), slice = pageSlice('dispatch', rows);
     const base = (TBL.dispatch.page - 1) * PAGE_PER;
+    const emptyMsg = TBL.dispatch.tab === 'aktif' ? 'Tidak ada penugasan aktif. Semua sudah selesai dan pindah ke Surat Jalan & Invoice.' : 'Tidak ada data cocok';
     const tr = slice.map((d, i) => { const o = find('orders', d.orderId); const s = S.sj.find(x => x.dispatchId === d.id || (o && x.orderId === o.id));
       const drv = find('users', d.driverId)?.name || d.driverName || '-';
       const nopol = vehPlate(d.vehicleId) || (s && s.plate) || '-';
-      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${esc(orderRef(d.orderId))}${s ? '<br>' + linkBtn('data-view', s.id, s.no) : ''}</td><td>${fmtDate(d.when)}</td><td>${esc(o?.dest || '-')}</td><td>${drv === '-' ? '<span class="muted">-</span>' : esc(drv)}</td><td>${esc(nopol)}</td><td>${esc(o?.armada || '-')}</td><td>${badge(STATUS.disp, d.status)}${d.lockDevice ? ' 🔒' : ''}</td><td>${actBtn('dispatch', d.id)}</td></tr>`; }).join('');
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${esc(orderRef(d.orderId))}${s ? '<br>' + linkBtn('data-view', s.id, s.no) : ''}</td><td>${fmtDate(d.when)}</td><td>${esc(o?.dest || '-')}</td><td>${drv === '-' ? '<span class="muted">-</span>' : esc(drv)}</td><td>${esc(nopol)}</td><td>${badge(STATUS.disp, d.status)}${d.lockDevice ? ' 🔒' : ''}</td><td>${actBtn('dispatch', d.id)}</td></tr>`; }).join('');
     const mc = slice.map((d, i) => { const o = find('orders', d.orderId); const drv = find('users', d.driverId)?.name || d.driverName || '-';
-      return mCard(base + i + 1, badge(STATUS.disp, d.status), `<strong>${esc(o?.dest || '-')}</strong> · ${esc(o?.armada || '-')}`, `${fmtDate(d.when)} · ${esc(drv)}`, actBtn('dispatch', d.id)); }).join('');
-    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Pesanan / SJ</th><th>Tanggal</th><th>Tujuan</th><th>Driver</th><th>Nopol</th><th>Kendaraan</th><th>Status</th><th>Aksi</th></tr></thead>
-      <tbody>${tr || '<tr><td colspan="9"><div class="empty">Tidak ada data cocok</div></td></tr>'}</tbody></table>
-      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('dispatch', rows.length)}`;
+      return mCard(base + i + 1, badge(STATUS.disp, d.status), `<strong>${esc(o?.dest || '-')}</strong>`, `${fmtDate(d.when)} · ${esc(drv)}`, actBtn('dispatch', d.id)); }).join('');
+    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Pesanan / SJ</th><th>Tanggal</th><th>Tujuan</th><th>Driver</th><th>Nopol</th><th>Status</th><th>Aksi</th></tr></thead>
+      <tbody>${tr || `<tr><td colspan="8"><div class="empty">${emptyMsg}</div></td></tr>`}</tbody></table>
+      <div class="m-cards">${mc || `<div class="empty">${emptyMsg}</div>`}</div></div>${gfPager('dispatch', rows.length)}`;
   }
   VIEWS.dispatch = () => {
     const all = S.dispatches;
-    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Total: ${all.length} | Selesai: ${all.filter(d => d.status === 'selesai').length} | Dalam Perjalanan: ${all.filter(d => !['selesai', 'batal', 'pending'].includes(d.status)).length} | Menunggu: ${all.filter(d => d.status === 'pending').length}</div><div class="spacer"></div><button class="btn btn-orange btn-sm" id="addDisp">+ Penugasan</button></div>
-    <div class="toolbar" style="flex-wrap:wrap">${gfChips('dispatch', [['semua', 'Semua'], ['selesai', 'Selesai'], ['jalan', 'Dalam Perjalanan'], ['menunggu', 'Menunggu']])}<div class="spacer"></div>${gfSearch('dispatch', 'Search No / Tujuan / Driver / Nopol…')}</div>
+    const aktif = all.filter(d => d.status !== 'selesai' && d.status !== 'batal').length;
+    const jalan = all.filter(d => !['selesai', 'batal', 'pending'].includes(d.status)).length;
+    const riwayat = all.filter(d => d.status === 'selesai' || d.status === 'batal').length;
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Penugasan Aktif: ${aktif} | Dalam Perjalanan: ${jalan} | Riwayat: ${riwayat}</div><div class="spacer"></div><button class="btn btn-orange btn-sm" id="addDisp">+ Penugasan</button></div>
+    <div class="toolbar" style="flex-wrap:wrap">${gfTabs('dispatch', [['aktif', 'Aktif'], ['riwayat', 'Riwayat']])}<div class="spacer"></div>${gfSearch('dispatch', 'Search No / Tujuan / Driver / Nopol…')}</div>
     <div id="tblWrap">${dispatchTableHtml()}</div>`;
   };
   VIEWS.dispatch_bind = () => {
@@ -1530,17 +1541,17 @@
     const base = (TBL.invoices.page - 1) * PAGE_PER;
     const tr = slice.map((r, i) => {
       if (r.uninv) { const s = r.s;
-        return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td><span class="muted">-</span></td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td><td>${linkBtn('data-view', s.id, s.no)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><span class="muted">-</span></td><td><span class="badge b-wait">Belum Ditagih</span></td><td>${actBtn('uninv', s.id)}</td></tr>`; }
+        return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td><span class="muted">-</span></td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td><td>${linkBtn('data-view', s.id, s.no)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><span class="badge b-wait">Belum Ditagih</span></td><td>${actBtn('uninv', s.id)}</td></tr>`; }
       const i2 = r.i; const sjs = (i2.sjIds || []).map(x => find('sj', x)).filter(Boolean);
       const sjLabel = sjs.length ? sjs[0].no + (sjs.length > 1 ? ' +' + (sjs.length - 1) : '') : (i2.ref || '-');
-      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-idetail', i2.id, i2.no)}</td><td>${fmtDate(i2.date)}</td><td>${esc(custName(i2.customerId))}</td><td>${esc(sjLabel)}</td><td class="money">${rp(i2.total || i2.amount)}</td><td class="money">${rp(i2.pph23Amt || 0)}</td><td>${payBadge(i2)}</td><td>${actBtn('invoices', i2.id)}</td></tr>`;
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-idetail', i2.id, i2.no)}</td><td>${fmtDate(i2.date)}</td><td>${esc(custName(i2.customerId))}</td><td>${esc(sjLabel)}</td><td class="money">${rp(i2.total || i2.amount)}</td><td>${payBadge(i2)}</td><td>${actBtn('invoices', i2.id)}</td></tr>`;
     }).join('');
     const mc = slice.map((r, i) => {
       if (r.uninv) { const s = r.s; return mCard(base + i + 1, '<span class="badge b-wait">Belum Ditagih</span>', `<strong>${esc(s.dest || '-')}</strong> · ${rp(Number(s.ongkos) || 0)}`, `${fmtDate(s.date)} · ${esc(s.no)}`, actBtn('uninv', s.id)); }
       const i2 = r.i; return mCard(base + i + 1, payBadge(i2), `<strong>${esc(i2.no)}</strong> · ${rp(i2.total || i2.amount)}`, `${fmtDate(i2.date)} · ${esc(custName(i2.customerId))}`, actBtn('invoices', i2.id));
     }).join('');
-    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Jumlah Tagihan</th><th>PPh 23</th><th>Status Bayar</th><th>Aksi</th></tr></thead>
-      <tbody>${tr || '<tr><td colspan="9"><div class="empty">Tidak ada data cocok</div></td></tr>'}</tbody></table>
+    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Tagihan</th><th>Status Bayar</th><th>Aksi</th></tr></thead>
+      <tbody>${tr || '<tr><td colspan="8"><div class="empty">Tidak ada data cocok</div></td></tr>'}</tbody></table>
       <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('invoices', rows.length)}`;
   }
   VIEWS.invoices = () => {
