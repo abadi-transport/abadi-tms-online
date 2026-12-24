@@ -1506,25 +1506,57 @@
   const EXP_CATS = ['BBM', 'Gaji Driver', 'Perawatan/Service', 'Bayar Tol', 'Retribusi/Parkir', 'Administrasi', 'Asuransi', 'Sewa/Kontrak', 'Perizinan/Legal', 'Pajak', 'Bunga Pinjaman', 'Penyusutan', 'Lainnya'];
   function expForm(e = {}, defJenis = 'pendek') {
     const linked = S.cashTx.find(t => t.src === 'expense' && t.refId === e.id);
+    /* Sumber dana: kas perusahaan atau pinjaman (Sahlan/Dian dll). Biaya lama = dari pinjaman. */
+    const srcSel = e.id ? (e.srcKind === 'kas' ? 'kas' : (e.debtId || 'pinjaman')) : 'kas';
     modal(e.id ? 'Edit Biaya' : 'Input Biaya Operasional', `
     <div class="grid g2"><div class="field"><label>Tanggal</label><input id="e_date" type="date" value="${e.date || today()}"></div>
     <div class="field"><label>Kategori</label><select id="e_cat">${EXP_CATS.map(c => `<option ${c === e.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
     <div class="field"><label>Jenis Beban</label><select id="e_jenis"><option value="pendek" ${(e.jenis || defJenis) !== 'panjang' ? 'selected' : ''}>Jangka Pendek (rutin/bulanan)</option><option value="panjang" ${(e.jenis || defJenis) === 'panjang' ? 'selected' : ''}>Jangka Panjang (tahunan/multi-tahun)</option></select></div>
     <div class="field"><label>Jumlah (Rp)</label><input id="e_amt" type="number" value="${e.amount || ''}"></div>
     <div class="field"><label>Uraian</label><input id="e_note" value="${esc(e.note)}"></div>
-    <div class="field"><label>Bayar dari Akun (otomatis catat pengeluaran kas)</label><select id="e_acc"><option value="">— Tidak dibayar dari akun kas/bank —</option>${S.cashAccounts.map(a => `<option value="${a.id}" ${linked && linked.accountId === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>Sumber Dana *</label><select id="e_src">
+      <option value="kas" ${srcSel === 'kas' ? 'selected' : ''}>Kas/BCA Perusahaan (memotong saldo kas)</option>
+      <option value="pinjaman" ${srcSel === 'pinjaman' ? 'selected' : ''}>Pinjaman (biaya lama — tidak memotong BCA)</option>
+      ${S.debts.map(dd => `<option value="${dd.id}" ${srcSel === dd.id ? 'selected' : ''}>Pinjaman ${esc(dd.creditor)} (tidak memotong BCA)</option>`).join('')}
+    </select></div>
+    <div class="field"><label>Bayar dari Akun (khusus sumber Kas/BCA)</label><select id="e_acc"><option value="">— Pilih akun kas/bank —</option>${S.cashAccounts.map(a => `<option value="${a.id}" ${linked && linked.accountId === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
     <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
     $('#mCancel').onclick = closeModal;
-    $('#mSave').onclick = () => { const a = Number($('#e_amt').value) || 0; if (!a) return toast('Isi jumlah', true); const d = { id: e.id || rid('exp'), no: e.no || DB.nextNo('expense', 'BIAYA-'), date: $('#e_date').value, category: $('#e_cat').value, jenis: $('#e_jenis').value, amount: a, note: $('#e_note').value }; if (!e.id) S.expenses.push(d); else S.expenses[S.expenses.findIndex(x => x.id === d.id)] = d;
+    const syncSrc = () => { $('#e_acc').disabled = $('#e_src').value !== 'kas'; };
+    $('#e_src').onchange = syncSrc; syncSrc();
+    $('#mSave').onclick = () => {
+      const a = Number($('#e_amt').value) || 0; if (!a) return toast('Isi jumlah', true);
+      const prev = e.id ? S.expenses.find(x => x.id === e.id) : null;
+      const prevSrc = prev ? (prev.srcKind || 'pinjaman') : null;
+      const prevAmt = prev ? prev.amount : 0;
+      const prevDebt = prev ? (prev.debtId || '') : '';
+      const src = $('#e_src').value;
+      const d = { id: e.id || rid('exp'), no: e.no || DB.nextNo('expense', 'BIAYA-'), date: $('#e_date').value, category: $('#e_cat').value, jenis: $('#e_jenis').value, amount: a, note: $('#e_note').value };
+      d.srcKind = src === 'kas' ? 'kas' : 'pinjaman';
+      d.debtId = (src !== 'kas' && src !== 'pinjaman') ? src : (src === 'pinjaman' ? prevDebt : '');
+      if (!e.id) S.expenses.push(d); else S.expenses[S.expenses.findIndex(x => x.id === d.id)] = d;
       S.cashTx = S.cashTx.filter(t => !(t.src === 'expense' && t.refId === d.id));
-      const accId = $('#e_acc').value;
-      if (accId) S.cashTx.push({ id: rid('ctx'), date: d.date, accountId: accId, type: 'out', amount: a, note: 'Biaya ' + d.category + (d.note ? ': ' + d.note : ''), ref: d.no, src: 'expense', refId: d.id });
-      save(); closeModal(); go(CUR); toast('Biaya tersimpan' + (accId ? ' — pengeluaran kas otomatis tercatat' : '')); };
+      if (src === 'kas') {
+        const accId = $('#e_acc').value;
+        if (!accId) return toast('Pilih akun kas/BCA untuk sumber Kas Perusahaan', true);
+        S.cashTx.push({ id: rid('ctx'), date: d.date, accountId: accId, type: 'out', amount: a, note: 'Biaya ' + d.category + (d.note ? ': ' + d.note : ''), ref: d.no, src: 'expense', refId: d.id });
+        if (prev && prevSrc === 'pinjaman' && prevDebt) { const pd = find('debts', prevDebt); if (pd) pd.principal = Math.max(0, pd.principal - prevAmt); }
+      } else {
+        const debt = d.debtId ? find('debts', d.debtId) : null;
+        if (!prev || prevSrc === 'kas') { if (debt) debt.principal += a; }
+        else if (prevDebt && prevDebt !== d.debtId) { const pd = find('debts', prevDebt); if (pd) pd.principal = Math.max(0, pd.principal - prevAmt); if (debt) debt.principal += a; }
+        else if (debt && a !== prevAmt) debt.principal += (a - prevAmt);
+        /* Biaya lama tanpa debtId: pokok pinjaman tidak diubah (sudah tercatat di master hutang) */
+      }
+      save(); closeModal(); go(CUR); toast('Biaya tersimpan' + (src === 'kas' ? ' — pengeluaran kas otomatis tercatat' : ' — dibayar dari pinjaman, saldo BCA tidak berkurang'));
+    };
   }); }
 
   /* ===================== INVOICE & PENAGIHAN ===================== */
   const invStatus = { belum: ['Draf', 'b-wait'], terkirim: ['Ditagih', 'b-prog'], lunas: ['Lunas', 'b-lunas'] };
-  const invUninv = () => S.sj.filter(s => s.status !== 'batal' && !sjInvoices(s.id).length);
+  /* Belum Ditagih: HANYA SJ berstatus Terkirim (selesai) yang belum punya invoice.
+     SJ sudah di-invoice & yang masih Dalam Perjalanan TIDAK tampil di sini. */
+  const invUninv = () => S.sj.filter(s => s.status === 'selesai' && !sjInvoices(s.id).length);
   const invMatch = (i, q) => !q || norm(i.no).includes(q) || norm(i.ref).includes(q) || norm(custName(i.customerId)).includes(q) || (i.sjIds || []).some(sid => { const s = find('sj', sid); return s && (norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q)); });
   function invoicesFiltered() {
     const st = TBL.invoices, q = norm(st.q);
@@ -1789,12 +1821,12 @@
 
   /* ===================== HUTANG & PINJAMAN BANK ===================== */
   const debtSisa = (d) => Math.max(0, (d.principal || 0) - (d.paid || 0));
-  const debtKindLabel = (k) => k === 'bank' ? 'Hutang Bank' : k === 'nonbank' ? 'Modal Usaha Non-Bank' : 'Jangka Panjang';
+  const debtKindLabel = (k) => k === 'bank' ? 'Hutang Bank' : k === 'nonbank' ? 'Pinjaman Non-Bank' : 'Jangka Panjang';
   VIEWS.debts = () => {
     const bank = S.debts.filter(d => d.kind === 'bank').reduce((a, b) => a + debtSisa(b), 0);
     const nonbank = S.debts.filter(d => d.kind === 'nonbank').reduce((a, b) => a + debtSisa(b), 0);
     const panjang = S.debts.filter(d => d.kind !== 'bank' && d.kind !== 'nonbank').reduce((a, b) => a + debtSisa(b), 0);
-    return `<div class="toolbar"><div class="pill">Hutang Bank: ${rp(bank)}</div><div class="pill">Modal Non-Bank: ${rp(nonbank)}</div><div class="pill">Jangka Panjang: ${rp(panjang)}</div><div class="spacer"></div><button class="btn btn-navy" id="addDebt">+ Tambah Hutang</button></div>
+    return `<div class="toolbar"><div class="pill">Hutang Bank: ${rp(bank)}</div><div class="pill">Pinjaman Non-Bank: ${rp(nonbank)}</div><div class="pill">Jangka Panjang: ${rp(panjang)}</div><div class="spacer"></div><button class="btn btn-navy" id="addDebt">+ Tambah Hutang</button></div>
     <div class="tbl-wrap"><table><thead><tr><th>Kreditur</th><th>Jenis</th><th>Tgl</th><th>Jatuh Tempo</th><th>Pokok</th><th>Dibayar</th><th>Sisa</th><th></th></tr></thead>
     <tbody>${S.debts.slice().reverse().map(d => `<tr><td><strong>${esc(d.creditor)}</strong>${d.desc ? `<br><span class="muted">${esc(d.desc)}</span>` : ''}</td><td><span class="badge ${d.kind === 'bank' ? 'b-prog' : d.kind === 'nonbank' ? 'b-belum' : 'b-wait'}">${debtKindLabel(d.kind)}</span></td><td>${fmtDate(d.date)}</td><td>${fmtDate(d.dueDate)}</td><td class="money">${rp(d.principal)}</td><td class="money">${rp(d.paid || 0)}</td><td class="money"><strong>${rp(debtSisa(d))}</strong></td>
     <td><div class="row-actions"><button class="btn btn-sm btn-navy" data-dpay="${d.id}">Bayar Angsuran</button><button class="btn btn-sm" data-dedit="${d.id}">Edit</button><button class="btn btn-sm btn-danger" data-ddel="${d.id}">Hapus</button></div></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">Belum ada hutang tercatat</div></td></tr>'}</tbody></table></div>
@@ -1836,7 +1868,7 @@
   }
   function debtForm(d = {}) { modal(d.id ? 'Edit Hutang' : 'Tambah Hutang / Pinjaman', `
     <div class="grid g2"><div class="field"><label>Kreditur / Bank</label><input id="d_cred" value="${esc(d.creditor)}" placeholder="mis. Bank BRI / PT Leasing"></div>
-    <div class="field"><label>Jenis Hutang</label><select id="d_kind"><option value="bank" ${d.kind === 'bank' ? 'selected' : ''}>Hutang Bank</option><option value="nonbank" ${d.kind === 'nonbank' ? 'selected' : ''}>Pinjaman Modal Usaha Non-Bank</option><option value="panjang" ${d.kind !== 'bank' && d.kind !== 'nonbank' ? 'selected' : ''}>Hutang Jangka Panjang</option></select></div></div>
+    <div class="field"><label>Jenis Hutang</label><select id="d_kind"><option value="bank" ${d.kind === 'bank' ? 'selected' : ''}>Hutang Bank</option><option value="nonbank" ${d.kind === 'nonbank' ? 'selected' : ''}>Pinjaman Non-Bank</option><option value="panjang" ${d.kind !== 'bank' && d.kind !== 'nonbank' ? 'selected' : ''}>Hutang Jangka Panjang</option></select></div></div>
     <div class="field"><label>Keterangan</label><input id="d_desc" value="${esc(d.desc)}" placeholder="mis. Kredit investasi truk"></div>
     <div class="grid g2"><div class="field"><label>Tanggal Pinjam</label><input id="d_date" type="date" value="${d.date || today()}"></div>
     <div class="field"><label>Jatuh Tempo</label><input id="d_due" type="date" value="${d.dueDate || ''}"></div></div>
@@ -2040,10 +2072,12 @@
       mLabel = mStart.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
     }
     const inRange = (d, a, b) => { const t = new Date(d); return t >= a && t < b; };
-    const rev = (a, b) => S.invoices.filter(i => inRange(i.date, a, b)).reduce((x, i) => x + i.amount, 0);
+    /* Pendapatan diakui saat pengiriman TERKIRIM (selesai) sebesar ongkos — sudah/belum invoice alike.
+       Dalam Perjalanan TIDAK diakui sebagai pendapatan. */
+    const rev = (a, b) => S.sj.filter(s => s.status === 'selesai' && inRange(s.date, a, b)).reduce((x, s) => x + (Number(s.ongkos) || 0), 0);
     const exps = (a, b) => S.expenses.filter(e => inRange(e.date, a, b)).reduce((x, e) => x + e.amount, 0);
     const rB = rev(mStart, mEnd), eB = exps(mStart, mEnd);
-    const rY = S.invoices.filter(i => new Date(i.date).getFullYear() === y).reduce((x, i) => x + i.amount, 0);
+    const rY = S.sj.filter(s => s.status === 'selesai' && new Date(s.date).getFullYear() === y).reduce((x, s) => x + (Number(s.ongkos) || 0), 0);
     const eY = S.expenses.filter(e => new Date(e.date).getFullYear() === y).reduce((x, e) => x + e.amount, 0);
     const pphB = S.invoices.filter(i => inRange(i.date, mStart, mEnd)).reduce((x, i) => x + (i.pph23Amt || 0), 0);
     const pphY = S.invoices.filter(i => new Date(i.date).getFullYear() === y).reduce((x, i) => x + (i.pph23Amt || 0), 0);
@@ -2057,9 +2091,13 @@
     return { y, mLabel, mode: REP.mode, rB, eB, rY, eY, pphB, pphY, byCat, aging, eBPendek, eBPanjang };
   }
   function neraca() {
-    const piutang = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + (b.total || b.amount), 0);
+    /* Piutang Usaha = tagihan belum lunas bersih setelah PPh 23 yang dipungut (porsi PPh jadi aset Uang Muka) */
+    const piutang = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + ((b.total || b.amount) - (b.pph23Amt || 0)), 0);
+    /* Piutang Belum Ditagih: sudah TERKIRIM tapi belum di-invoice (Dalam Perjalanan tidak termasuk) */
+    const piutangBelum = S.sj.filter(s => s.status === 'selesai' && !sjInvoices(s.id).length).reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
     const persediaan = S.stock.reduce((a, b) => a + b.qty * b.price, 0);
-    const pphMuka = S.invoices.filter(i => i.status === 'lunas').reduce((a, b) => a + (b.pph23Amt || 0), 0);
+    /* Uang Muka PPh 23 = PPh yang dipungut dari SEMUA invoice yang sudah diterbitkan */
+    const pphMuka = S.invoices.reduce((a, b) => a + (b.pph23Amt || 0), 0);
     const ppnHutang = S.invoices.reduce((a, b) => a + (b.ppnAmt || 0), 0);
     const cost = S.assets.reduce((a, b) => a + b.cost, 0);
     const dep = S.assets.reduce((a, b) => a + assetDep(b), 0);
@@ -2067,17 +2105,20 @@
     const hutNonBank = S.debts.filter(d => d.kind === 'nonbank').reduce((a, b) => a + debtSisa(b), 0);
     const hutPanjang = S.debts.filter(d => d.kind !== 'bank' && d.kind !== 'nonbank').reduce((a, b) => a + debtSisa(b), 0);
     const expAll = S.expenses.reduce((a, b) => a + b.amount, 0);
-    const revAll = S.invoices.reduce((a, b) => a + b.amount, 0);
+    /* Biaya dibayar dari pinjaman TIDAK memotong kas; hanya biaya bersumber kas yang memotong */
+    const expKas = S.expenses.filter(e => e.srcKind === 'kas').reduce((a, b) => a + b.amount, 0);
+    const loanDrawn = S.expenses.filter(e => e.srcKind !== 'kas').reduce((a, b) => a + b.amount, 0);
+    const revAll = S.sj.filter(s => s.status === 'selesai').reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
     const manualNet = S.cashTx.filter(t => !t.src).reduce((a, t) => a + (t.type === 'in' ? t.amount : t.type === 'out' ? -t.amount : 0), 0);
-    const kas = (S.finance.kasAwal || 0) + S.payments.reduce((a, b) => a + b.amount, 0) + S.debts.reduce((a, b) => a + b.principal, 0) - expAll - cost - S.debts.reduce((a, b) => a + (b.paid || 0), 0) + manualNet;
+    const kas = (S.finance.kasAwal || 0) + S.payments.reduce((a, b) => a + b.amount, 0) + (S.debts.reduce((a, b) => a + b.principal, 0) - loanDrawn) - expKas - cost - S.debts.reduce((a, b) => a + (b.paid || 0), 0) + manualNet;
     const modal = S.finance.modal || 0;
     const laba = revAll - expAll - dep;
-    const asetLancar = kas + piutang + persediaan + pphMuka;
+    const asetLancar = kas + piutang + piutangBelum + persediaan + pphMuka;
     const asetTetap = cost - dep;
     const totalAset = asetLancar + asetTetap;
     const liab = hutBank + hutNonBank + hutPanjang + ppnHutang;
     const ekuitas = modal + laba;
-    return { kas, piutang, persediaan, pphMuka, cost, dep, asetTetap, asetLancar, totalAset, hutBank, hutNonBank, hutPanjang, ppnHutang, liab, modal, laba, ekuitas, selisih: totalAset - liab - ekuitas };
+    return { kas, piutang, piutangBelum, persediaan, pphMuka, cost, dep, asetTetap, asetLancar, totalAset, hutBank, hutNonBank, hutPanjang, ppnHutang, liab, modal, laba, ekuitas, selisih: totalAset - liab - ekuitas };
   }
   VIEWS.reports = () => {
     const { y, mLabel, mode, rB, eB, rY, eY, pphB, pphY, byCat, aging, eBPendek, eBPanjang } = reportStats();
@@ -2090,7 +2131,7 @@
       <div class="spacer"></div><button class="btn btn-navy" id="repPdf">🖨 Cetak / PDF</button><button class="btn btn-navy" id="repXls">⬇ Download Excel</button></div>
     <div class="grid g2">
       <div class="card"><div class="section-title">Laporan Laba Rugi — ${mLabel}</div>
-        <table><tr><td>Pendapatan Jasa Kirim (DPP)</td><td class="money right">${rp(rB)}</td></tr>
+        <table><tr><td>Pendapatan Jasa Kirim (DPP — diakui saat Terkirim)</td><td class="money right">${rp(rB)}</td></tr>
         <tr><td>Beban Operasional</td><td class="money right">(${rp(eB)})</td></tr>
         <tr><td class="muted">— Beban Jangka Pendek</td><td class="money right muted">(${rp(eBPendek)})</td></tr>
         <tr><td class="muted">— Beban Jangka Panjang</td><td class="money right muted">(${rp(eBPanjang)})</td></tr>
@@ -2113,6 +2154,7 @@
           <tr><td colspan="2"><strong>ASET LANCAR</strong></td></tr>
           <tr><td>Kas &amp; Bank</td><td class="money right">${rp(n.kas)}</td></tr>
           <tr><td>Piutang Usaha</td><td class="money right">${rp(n.piutang)}</td></tr>
+          <tr><td>Piutang Belum Ditagih</td><td class="money right">${rp(n.piutangBelum)}</td></tr>
           <tr><td>Persediaan</td><td class="money right">${rp(n.persediaan)}</td></tr>
           <tr><td>Uang Muka PPh 23</td><td class="money right">${rp(n.pphMuka)}</td></tr>
           <tr><td colspan="2" style="padding-top:6px"><strong>ASET TETAP</strong></td></tr>
@@ -2123,7 +2165,7 @@
         <table>
           <tr><td colspan="2"><strong>LIABILITAS</strong></td></tr>
           <tr><td>Hutang Bank</td><td class="money right">${rp(n.hutBank)}</td></tr>
-          <tr><td>Pinjaman Modal Usaha Non-Bank</td><td class="money right">${rp(n.hutNonBank)}</td></tr>
+          <tr><td>Pinjaman Non-Bank</td><td class="money right">${rp(n.hutNonBank)}</td></tr>
           <tr><td>Hutang Jangka Panjang</td><td class="money right">${rp(n.hutPanjang)}</td></tr>
           <tr><td>Hutang PPN (PPN Keluaran)</td><td class="money right">${rp(n.ppnHutang)}</td></tr>
           <tr><td colspan="2" style="padding-top:6px"><strong>EKUITAS</strong></td></tr>
@@ -2150,7 +2192,7 @@
       <div class="sj-title">LAPORAN KEUANGAN ${st.mode === 'tahun' ? 'TAHUNAN' : 'BULANAN'}</div>
       <div class="sj-meta"><div>Periode: <strong>${st.mLabel}</strong>${st.mode === 'tahun' ? '' : ' &amp; Tahun ' + st.y}</div><div>Dicetak: ${fmtDate(today())}</div></div>
       <table class="sj-table"><tr><th colspan="2">Laba Rugi — ${st.mLabel}</th></tr>
-      ${row('Pendapatan Jasa Kirim (DPP)', st.rB)}${row('Beban Operasional', -st.eB)}${row('— Beban Jangka Pendek', -st.eBPendek)}${row('— Beban Jangka Panjang', -st.eBPanjang)}${row('Laba / (Rugi)', st.rB - st.eB, true)}${row('PPh 23 dipungut periode ini', st.pphB)}</table>
+      ${row('Pendapatan Jasa Kirim (DPP — diakui saat Terkirim)', st.rB)}${row('Beban Operasional', -st.eB)}${row('— Beban Jangka Pendek', -st.eBPendek)}${row('— Beban Jangka Panjang', -st.eBPanjang)}${row('Laba / (Rugi)', st.rB - st.eB, true)}${row('PPh 23 dipungut periode ini', st.pphB)}</table>
       ${st.mode === 'tahun' ? '' : `<table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Tahun ${st.y} (setahun penuh)</th></tr>
       ${row('Total Omzet (DPP)', st.rY)}${row('Total Beban', -st.eY)}${row('Laba Kotor', st.rY - st.eY, true)}${row('PPh 23 dipungut tahun ini', st.pphY)}</table>`}
       <table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Umur Piutang (Belum Lunas)</th></tr>
@@ -2158,9 +2200,9 @@
       <table class="sj-table" style="margin-top:10px"><tr><th colspan="2">Rincian Beban — ${st.mLabel}</th></tr>
       ${Object.entries(st.byCat).map(([k, v]) => row(esc(k), v)).join('') || '<tr><td colspan="2">Tidak ada</td></tr>'}</table>
       ${(() => { const n = neraca(); return `<table class="sj-table" style="margin-top:10px"><tr><th colspan="2">NERACA — ASET</th></tr>
-      ${row('Kas & Bank', n.kas)}${row('Piutang Usaha', n.piutang)}${row('Persediaan', n.persediaan)}${row('Uang Muka PPh 23', n.pphMuka)}${row('Inventaris & Aset (perolehan)', n.cost)}${row('Akum. Penyusutan', -n.dep)}${row('TOTAL ASET', n.totalAset, true)}</table>
+      ${row('Kas & Bank', n.kas)}${row('Piutang Usaha', n.piutang)}${row('Piutang Belum Ditagih', n.piutangBelum)}${row('Persediaan', n.persediaan)}${row('Uang Muka PPh 23', n.pphMuka)}${row('Inventaris & Aset (perolehan)', n.cost)}${row('Akum. Penyusutan', -n.dep)}${row('TOTAL ASET', n.totalAset, true)}</table>
       <table class="sj-table" style="margin-top:10px"><tr><th colspan="2">NERACA — LIABILITAS & EKUITAS</th></tr>
-      ${row('Hutang Bank', n.hutBank)}${row('Pinjaman Modal Usaha Non-Bank', n.hutNonBank)}${row('Hutang Jangka Panjang', n.hutPanjang)}${row('Hutang PPN (PPN Keluaran)', n.ppnHutang)}${row('Modal Disetor', n.modal)}${row('Laba Berjalan (setelah penyusutan)', n.laba)}${row('TOTAL LIABILITAS & EKUITAS', n.liab + n.ekuitas, true)}
+      ${row('Hutang Bank', n.hutBank)}${row('Pinjaman Non-Bank', n.hutNonBank)}${row('Hutang Jangka Panjang', n.hutPanjang)}${row('Hutang PPN (PPN Keluaran)', n.ppnHutang)}${row('Modal Disetor', n.modal)}${row('Laba Berjalan (setelah penyusutan)', n.laba)}${row('TOTAL LIABILITAS & EKUITAS', n.liab + n.ekuitas, true)}
       ${n.selisih !== 0 ? row('Selisih pembukuan (sesuaikan Modal/Kas Awal)', n.selisih) : ''}</table>`; })()}
       <div class="sj-sign"><div class="box">Mengetahui<div class="line">(        )</div></div><div class="box">Dibuat oleh<div class="line">${esc(USER.name)}</div></div></div></div>`;
     const _im = $('#printArea .print-logo'); if (_im && !_im.complete) await new Promise(r => { _im.onload = _im.onerror = r; });
@@ -2173,7 +2215,7 @@
     add('Ringkasan', [
       [S.company.name], ['Laporan Keuangan ' + (st.mode === 'tahun' ? 'Tahunan' : 'Bulanan'), st.mLabel + (st.mode === 'tahun' ? '' : ' & Tahun ' + st.y)], ['Dicetak', today()], [],
       ['LABA RUGI — ' + st.mLabel.toUpperCase()],
-      ['Pendapatan Jasa Kirim (DPP)', st.rB], ['Beban Operasional', st.eB], ['— Beban Jangka Pendek', st.eBPendek], ['— Beban Jangka Panjang', st.eBPanjang], ['Laba / (Rugi)', st.rB - st.eB], ['PPh 23 dipungut', st.pphB], [],
+      ['Pendapatan Jasa Kirim (DPP — diakui saat Terkirim)', st.rB], ['Beban Operasional', st.eB], ['— Beban Jangka Pendek', st.eBPendek], ['— Beban Jangka Panjang', st.eBPanjang], ['Laba / (Rugi)', st.rB - st.eB], ['PPh 23 dipungut', st.pphB], [],
       ...(st.mode === 'tahun' ? [] : [
         ['TAHUN ' + st.y + ' (SETAHUN PENUH)'],
         ['Total Omzet (DPP)', st.rY], ['Total Beban', st.eY], ['Laba Kotor', st.rY - st.eY], ['PPh 23 dipungut', st.pphY], []
@@ -2218,10 +2260,10 @@
     const n = neraca();
     add('Neraca', [
       ['NERACA — Posisi Keuangan', today()], [],
-      ['ASET LANCAR'], ['Kas & Bank', n.kas], ['Piutang Usaha', n.piutang], ['Persediaan', n.persediaan], ['Uang Muka PPh 23', n.pphMuka], [],
+      ['ASET LANCAR'], ['Kas & Bank', n.kas], ['Piutang Usaha', n.piutang], ['Piutang Belum Ditagih', n.piutangBelum], ['Persediaan', n.persediaan], ['Uang Muka PPh 23', n.pphMuka], [],
       ['ASET TETAP'], ['Inventaris & Aset (perolehan)', n.cost], ['Akum. Penyusutan', -n.dep], [],
       ['TOTAL ASET', n.totalAset], [],
-      ['LIABILITAS'], ['Hutang Bank', n.hutBank], ['Pinjaman Modal Usaha Non-Bank', n.hutNonBank], ['Hutang Jangka Panjang', n.hutPanjang], ['Hutang PPN (PPN Keluaran)', n.ppnHutang], [],
+      ['LIABILITAS'], ['Hutang Bank', n.hutBank], ['Pinjaman Non-Bank', n.hutNonBank], ['Hutang Jangka Panjang', n.hutPanjang], ['Hutang PPN (PPN Keluaran)', n.ppnHutang], [],
       ['EKUITAS'], ['Modal Disetor', n.modal], ['Laba Berjalan (setelah penyusutan)', n.laba], [],
       ['TOTAL LIABILITAS & EKUITAS', n.liab + n.ekuitas],
       ['Selisih pembukuan', n.selisih]
