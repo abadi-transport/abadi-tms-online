@@ -204,21 +204,26 @@
   const isOwner = () => USER.role === 'owner';
   const isStaff = () => USER.role === 'staff';
   const isDriver = () => USER.role === 'driver';
-  /* Admin Terbatas (Staff): HANYA operasional — keuangan & pengaturan disembunyikan total */
+  /* Admin Terbatas (Staff/Karim) v58: operasional PENUH tanpa owner.
+     Tertutup: Laba Rugi/Keuangan, Pengaturan, Hutang, total biaya bulanan, ubah tarif rute. */
   const STAFF_NAV = [
     ['dashboard', 'Dashboard', '📊'], ['orders', 'Pesanan', '📦'], ['dispatch', 'Penugasan Driver', '🧑‍✈️'],
     ['sj', 'Surat Jalan', '🚚'], ['tracking', 'Tracking', '📍'], ['routes', 'Ongkir & Rute', '🛣️'],
-    ['invoices', 'Invoice & Penagihan', '🧾'], ['payments', 'Pembayaran Tagihan', '💰']
+    ['invoices', 'Invoice & Penagihan', '🧾'], ['payments', 'Pembayaran Tagihan', '💰'],
+    ['expenses', 'Biaya per Trip', '💸'], ['pelanggan', 'Pelanggan', '👥'], ['armada', 'Armada', '🚚'],
+    ['romset', 'Laporan Omset', '📈'], ['piutang', 'Laporan Piutang', '🧾']
   ];
-  const canDelete = () => isAdmin(); /* hanya Admin Utama yang boleh hapus */
+  const canDelete = () => isAdmin(); /* hanya Admin Utama yang boleh hapus permanen */
+  const canEditRoutes = () => isAdmin() || isOwner(); /* Admin Terbatas: lihat & pakai rute, TANPA ubah tarif */
+  const canCancel = () => isAdmin() || isOwner() || isStaff(); /* Batalkan (soft, alasan wajib) — staff pengganti hapus */
   const stamp = (rec) => { if (isStaff()) { rec.createdBy = USER.id; rec.createdByName = USER.name; rec.createdAt = new Date().toISOString(); } return rec; };
   const auditTag = (rec) => rec && rec.createdByName ? `<span class="muted">Dibuat oleh: ${esc(rec.createdByName)}${rec.createdAt ? ', ' + new Date(rec.createdAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span>` : '';
   function navFor(u) {
     if (u.role === 'driver') return NAV_DRIVER;
     if (u.role === 'admin') return NAV_ADMIN;
-    /* Owner: lihat semua (termasuk Laporan Keuangan & laba) TANPA Pengaturan */
-    if (u.role === 'owner') return NAV_ADMIN.filter(([id]) => id !== 'settings');
-    if (u.role === 'staff') return STAFF_NAV; /* akses operasional tetap */
+    /* Owner: lihat semua (termasuk Laporan Keuangan & laba) + Catatan Aktivitas, TANPA Pengaturan */
+    if (u.role === 'owner') return NAV_ADMIN.filter(([id]) => id !== 'settings').concat([['activity', 'Catatan Aktivitas', '📝']]);
+    if (u.role === 'staff') return STAFF_NAV; /* operasional penuh (v58) */
     const p = Array.isArray(u.perms) ? u.perms : [];
     return NAV_ADMIN.filter(([id]) => p.includes(id) && !['reports', 'romset', 'rkeu'].includes(id));
   }
@@ -226,14 +231,14 @@
   /* Sidebar SPS-style: kelompok Navy + accordion (tampilan saja, semua menu tetap ada) */
   const NAV_GROUP = {
     dashboard: 'OPERASIONAL', orders: 'OPERASIONAL', dispatch: 'OPERASIONAL', myjobs: 'OPERASIONAL', sj: 'OPERASIONAL', tracking: 'OPERASIONAL',
-    routes: 'KEUANGAN', invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', cash: 'KEUANGAN', romset: 'KEUANGAN', rkeu: 'KEUANGAN', reports: 'KEUANGAN',
-    stock: 'LAINNYA / MASTER', assets: 'LAINNYA / MASTER', audit: 'LAINNYA / MASTER', armada: 'LAINNYA / MASTER', pelanggan: 'LAINNYA / MASTER', settings: 'LAINNYA / MASTER'
+    routes: 'KEUANGAN', invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', cash: 'KEUANGAN', romset: 'KEUANGAN', rkeu: 'KEUANGAN', reports: 'KEUANGAN', piutang: 'KEUANGAN',
+    stock: 'LAINNYA / MASTER', assets: 'LAINNYA / MASTER', audit: 'LAINNYA / MASTER', activity: 'LAINNYA / MASTER', armada: 'LAINNYA / MASTER', pelanggan: 'LAINNYA / MASTER', settings: 'LAINNYA / MASTER'
   };
   /* Sidebar accordion ala GarudaFood: awal HANYA kategori; klik baru buka anak (satu terbuka sekaligus) */
   const NAV_CATS = [
     { id: 'ops', label: 'Operasional', ico: '📦', ids: ['orders', 'dispatch', 'myjobs', 'sj', 'tracking', 'armada', 'pelanggan'] },
-    { id: 'keu', label: 'Keuangan', ico: '💰', ids: ['routes', 'expenses', 'expShort', 'expLong', 'invoices', 'payments', 'debts', 'cash', 'romset', 'rkeu', 'reports'] },
-    { id: 'mst', label: 'Master / Lainnya', ico: '⚙️', ids: ['stock', 'assets', 'audit', 'settings'], acts: true }
+    { id: 'keu', label: 'Keuangan', ico: '💰', ids: ['routes', 'expenses', 'expShort', 'expLong', 'invoices', 'payments', 'debts', 'cash', 'romset', 'rkeu', 'reports', 'piutang'] },
+    { id: 'mst', label: 'Master / Lainnya', ico: '⚙️', ids: ['stock', 'assets', 'audit', 'activity', 'settings'], acts: true }
   ];
   let NAV_OPEN = null;
   function buildNav() {
@@ -285,7 +290,7 @@
     liveDestroy();
     NAV_OPEN = (NAV_CATS.find(c => c.ids.includes(v)) || {}).id || null;
     syncNav();
-    const label = (NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
+    const label = ((USER && navFor(USER).find(n => n[0] === v)) || NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
     $('#pageTitle') && ($('#pageTitle').textContent = label);
     $('.sidebar')?.classList.remove('open'); closeScrim();
     const grp = NAV_GROUP[v] || 'LAINNYA / MASTER';
@@ -596,6 +601,10 @@
         ${finCard('data-go="debts"', 'Hutang Ekspedisi', totalHutang, S.debts.length + ' pinjaman aktif', 'purple')}
       </div>`;
     } else if (isStaff()) {
+      /* Dashboard Admin Terbatas (v58): kartu OPERASIONAL — tanpa laba / total biaya / hutang. */
+      const pesananHariIni = S.orders.filter(o => o.date === today() && o.status !== 'batal').length;
+      const jtOpen = S.invoices.filter(i => i.status !== 'lunas' && i.status !== 'batal' && i.due && new Date(i.due).getTime() < Date.now());
+      const piutangJT = jtOpen.reduce((a, i) => a + (Number(i.total || i.amount) || 0), 0);
       body = `${headHtml}
       <div class="d2-grid4">
         ${statusCard('all', 'Total Pengiriman', totalKirim, '📦', 'blue', 'semua pengiriman')}
@@ -604,10 +613,12 @@
         ${statusCard('sisa', 'Sampai Tujuan / Menunggu', sisaCount, '📍', 'purple', 'tiba / belum jalan')}
       </div>
       <div class="d2-grid4">
-        ${kpiCard('Pesanan Baru Hari Ini', baruHariIni, 'hari ini', '', baruHariIni)}
+        ${kpiCard('Pesanan Hari Ini', pesananHariIni, 'pesanan masuk hari ini', '', pesananHariIni)}
         ${kpiCard('Menunggu Driver', tungguDriver, 'belum ditugaskan', 'color:var(--orange)', tungguDriver)}
-        ${kpiCard('Selesai Hari Ini', selesaiHariIni, 'terkirim hari ini', '', selesaiHariIni)}
-        ${kpiCard('Invoice', inv.length, 'total invoice', '', inv.length)}
+      </div>
+      <div class="d2-grid2">
+        ${finCard('data-gouninv="1"', 'Belum Ditagih', uninvVal, uninv.length + ' SJ siap ditagih', 'blue')}
+        ${finCard('data-go="piutang"', 'Piutang Jatuh Tempo', piutangJT, jtOpen.length + ' invoice lewat jatuh tempo', 'orange')}
       </div>`;
     } else {
       const myActiveSj = S.sj.filter(s => s.driverId === USER.id && s.status !== 'selesai' && s.status !== 'batal').length;
@@ -747,15 +758,16 @@
         <button class="btn" data-view="${id}">👁 Detail</button>
         <button class="btn" data-print="${id}">🖨 Cetak Driver</button>
         <button class="btn" data-sjpdf="${id}">⬇ PDF Driver</button>
-        ${!isDriver() ? `<button class="btn" data-printo="${id}">🖨 Cetak+Ongkos</button><button class="btn" data-sjpdfo="${id}">⬇ PDF+Ongkos</button><button class="btn" data-sjedit="${id}">✏️ Edit</button>${canDelete() ? `<button class="btn btn-danger" data-sjdel="${id}">🗑 Hapus</button>` : ''}` : ''}`, bindSjActions);
+        ${!isDriver() ? `<button class="btn" data-printo="${id}">🖨 Cetak+Ongkos</button><button class="btn" data-sjpdfo="${id}">⬇ PDF+Ongkos</button><button class="btn" data-sjedit="${id}">✏️ Edit</button>${s.status !== 'selesai' && s.status !== 'batal' ? `<button class="btn" data-sjcancel="${id}">⛔ Batalkan</button>` : ''}${canDelete() ? `<button class="btn btn-danger" data-sjdel="${id}">🗑 Hapus</button>` : ''}` : ''}`, bindSjActions);
     } else if (kind === 'invoices') {
       const i = find('invoices', id);
+      const lunasLock = isStaff() && i.status === 'lunas'; /* invoice lunas: hanya Owner/Admin Utama */
       openActions('Aksi Invoice — ' + i.no, `
         <button class="btn" data-idetail="${id}">👁 Detail</button>
         <button class="btn" data-print="${id}">🖨 Cetak</button>
         <button class="btn" data-invpdf="${id}">⬇ PDF</button>
-        <button class="btn" data-edit="${id}">✏️ Edit</button>
-        ${i.status !== 'lunas' ? `<button class="btn" data-pay="${id}">💰 Lunasi</button>` : ''}
+        ${lunasLock ? '<button class="btn" disabled title="Invoice lunas hanya bisa diubah Owner/Admin Utama">🔒 Lunas (terkunci)</button>' : `<button class="btn" data-edit="${id}">✏️ Edit</button>`}
+        ${i.status !== 'lunas' && i.status !== 'batal' ? `<button class="btn" data-pay="${id}">💰 Lunasi</button><button class="btn" data-icancel="${id}">⛔ Batalkan</button>` : ''}
         ${canDelete() ? `<button class="btn btn-danger" data-del="${id}">🗑 Hapus</button>` : ''}`, bindInvActions);
     } else if (kind === 'uninv') {
       const s = find('sj', id);
@@ -810,15 +822,32 @@
     <div id="tblWrap">${ordersTableHtml()}</div>`;
   };
 
-  /* Pembatalan berantai: pesanan -> penugasan -> surat jalan (yang sudah selesai tetap dipertahankan) */
-  function cancelOrderCascade(id) {
-    const o = find('orders', id); o.status = 'batal';
+  /* Pembatalan berantai: pesanan -> penugasan -> surat jalan (yang sudah selesai tetap dipertahankan).
+     v58: alasan wajib, data TIDAK dihapus permanen (status 'batal' + alasan + petugas). */
+  function cancelOrderCascade(id, reason) {
+    const tag = (r) => { r.cancelReason = reason || ''; r.cancelledBy = USER ? USER.name : ''; r.cancelledAt = new Date().toISOString(); };
+    const o = find('orders', id); o.status = 'batal'; tag(o);
     let nd = 0, ns = 0;
-    S.dispatches.filter(d => d.orderId === id && d.status !== 'selesai' && d.status !== 'batal').forEach(d => { d.status = 'batal'; nd++; });
+    S.dispatches.filter(d => d.orderId === id && d.status !== 'selesai' && d.status !== 'batal').forEach(d => { d.status = 'batal'; tag(d); nd++; });
     const dspIds = S.dispatches.filter(d => d.orderId === id).map(d => d.id);
-    S.sj.filter(s => dspIds.includes(s.dispatchId) && s.status !== 'selesai' && s.status !== 'batal').forEach(s => { s.status = 'batal'; ns++; });
+    S.sj.filter(s => dspIds.includes(s.dispatchId) && s.status !== 'selesai' && s.status !== 'batal').forEach(s => { s.status = 'batal'; tag(s); ns++; });
     save();
     return { nd, ns };
+  }
+  /* Modal Batalkan dengan alasan WAJIB (pengganti hapus untuk Admin Terbatas). onConfirm(reason) dipanggil setelah valid. */
+  function cancelForm(title, label, onConfirm) {
+    modal('Batalkan — ' + title, `
+      <p>${label}</p>
+      <p class="muted">Data tidak dihapus permanen — status menjadi <strong>Batal</strong> dan tercatat di Catatan Aktivitas beserta alasan.</p>
+      <div class="field"><label>Alasan pembatalan (wajib)</label><textarea id="cx_reason" rows="3" placeholder="Tulis alasan pembatalan…"></textarea></div>
+      <div class="form-actions"><button class="btn" id="cxCancel">Kembali</button><button class="btn btn-danger" id="cxOk">⛔ Batalkan</button></div>`, () => {
+      $('#cxCancel').onclick = closeModal;
+      $('#cxOk').onclick = () => {
+        const reason = $('#cx_reason').value.trim();
+        if (!reason) return toast('Alasan pembatalan wajib diisi', true);
+        closeModal(); onConfirm(reason);
+      };
+    });
   }
   VIEWS.orders_bind = () => {
     if (!isDriver()) $('#addOrder').onclick = () => orderForm();
@@ -828,9 +857,11 @@
     if (isDriver()) return;
     $$('[data-edit]', root).forEach(b => b.onclick = () => orderForm(find('orders', b.dataset.edit)));
     $$('[data-ocancel]', root).forEach(b => b.onclick = () => {
-      if (!confirm('Batalkan pesanan ini? Penugasan driver & surat jalan terkait yang belum selesai akan IKUT DIBATALKAN otomatis.')) return;
-      const r = cancelOrderCascade(b.dataset.ocancel);
-      go('orders'); toast(`Pesanan dibatalkan — ${r.nd} penugasan & ${r.ns} surat jalan ikut dibatalkan`);
+      const o = find('orders', b.dataset.ocancel);
+      cancelForm('Pesanan ' + (o.si || o.ref), 'Batalkan pesanan ini? Penugasan driver & surat jalan terkait yang belum selesai akan IKUT DIBATALKAN otomatis.', (reason) => {
+        const r = cancelOrderCascade(b.dataset.ocancel, reason);
+        go('orders'); toast(`Pesanan dibatalkan — ${r.nd} penugasan & ${r.ns} surat jalan ikut dibatalkan`);
+      });
     });
     $$('[data-del]', root).forEach(b => b.onclick = () => {
       const id = b.dataset.del;
@@ -1024,7 +1055,15 @@
       if (!confirm('Buka kunci perangkat tugas ini? Perangkat driver berikutnya yang memproses tugas akan mengunci ulang otomatis.')) return;
       const d = find('dispatches', b.dataset.unlock); d.lockDevice = null; d.lockAt = null; save(); go('dispatch'); toast('🔓 Otorisasi dibuka — driver dapat memproses tugas dari perangkat barunya');
     });
-    $$('[data-cancel]', root).forEach(b => b.onclick = () => { if (confirm('Batalkan penugasan ini? Surat jalan terkait yang belum selesai ikut dibatalkan.')) { const d = find('dispatches', b.dataset.cancel); d.status = 'batal'; S.sj.filter(s => s.dispatchId === d.id && s.status !== 'selesai' && s.status !== 'batal').forEach(s => s.status = 'batal'); save(); go('dispatch'); toast('Penugasan & surat jalan terkait dibatalkan'); } });
+    $$('[data-cancel]', root).forEach(b => b.onclick = () => {
+      const d = find('dispatches', b.dataset.cancel);
+      cancelForm('Penugasan ' + d.no, 'Batalkan penugasan ini? Surat jalan terkait yang belum selesai ikut dibatalkan.', (reason) => {
+        const tag = (r) => { r.cancelReason = reason; r.cancelledBy = USER ? USER.name : ''; r.cancelledAt = new Date().toISOString(); };
+        d.status = 'batal'; tag(d);
+        S.sj.filter(s => s.dispatchId === d.id && s.status !== 'selesai' && s.status !== 'batal').forEach(s => { s.status = 'batal'; tag(s); });
+        save(); go('dispatch'); toast('Penugasan & surat jalan terkait dibatalkan');
+      });
+    });
     $$('[data-ddel]', root).forEach(b => b.onclick = () => {
       const id = b.dataset.ddel;
       if (S.sj.some(s => s.dispatchId === id)) return toast('Penugasan sudah punya Surat Jalan — hapus surat jalannya dulu', true);
@@ -1191,6 +1230,14 @@
     $$('[data-sjpdfo]', root).forEach(b => b.onclick = () => downloadSJ(b.dataset.sjpdfo, true));
     $$('[data-view]', root).forEach(b => b.onclick = () => sjDetail(b.dataset.view));
     $$('[data-sjedit]', root).forEach(b => b.onclick = () => sjForm(find('sj', b.dataset.sjedit)));
+    $$('[data-sjcancel]', root).forEach(b => b.onclick = () => {
+      const s = find('sj', b.dataset.sjcancel); if (!s) return;
+      if (sjInvoices(s.id).length) return toast('SJ ini sudah ditagih di invoice — batalkan invoice-nya dulu', true);
+      cancelForm('Surat Jalan ' + s.no, 'Batalkan surat jalan ini? Data tetap tersimpan dengan status Batal.', (reason) => {
+        s.status = 'batal'; s.cancelReason = reason; s.cancelledBy = USER ? USER.name : ''; s.cancelledAt = new Date().toISOString();
+        save(); go(CUR); toast('Surat jalan dibatalkan');
+      });
+    });
     $$('[data-sjdel]', root).forEach(b => b.onclick = async () => {
       const id = b.dataset.sjdel; const s = find('sj', id);
       if (!s) return;
@@ -1683,19 +1730,19 @@
     list.sort((a, b) => RT.sort === 'az' ? String(a.name).localeCompare(String(b.name)) : String(b.name).localeCompare(String(a.name)));
     const zonaChips = `<div class="chip-row" style="margin:0"><button class="chip ${!RT.zona ? 'active' : ''}" data-rzona="">Semua Zona</button>${zonas.map(z => `<button class="chip ${RT.zona === z ? 'active' : ''}" data-rzona="${esc(z)}">${esc(z)}</button>`).join('')}</div>`;
     return `
-    <div class="toolbar rt-toolbar"><div class="pill">${all.length} Rute</div>${uniform && custOnce ? `<div class="pill">Customer: <strong>${esc(custOnce)}</strong></div>` : ''}<input id="rtSearch" class="search" placeholder="🔎 Cari toko / tujuan…" value="${esc(RT.q)}"><button class="btn btn-sm" id="rtSort" title="Urutkan nama">${RT.sort === 'az' ? 'A → Z' : 'Z → A'}</button><div class="spacer"></div><button class="btn btn-orange btn-sm" id="addRoute">+ Tambah Rute</button></div>
+    <div class="toolbar rt-toolbar"><div class="pill">${all.length} Rute</div>${uniform && custOnce ? `<div class="pill">Customer: <strong>${esc(custOnce)}</strong></div>` : ''}<input id="rtSearch" class="search" placeholder="🔎 Cari toko / tujuan…" value="${esc(RT.q)}"><button class="btn btn-sm" id="rtSort" title="Urutkan nama">${RT.sort === 'az' ? 'A → Z' : 'Z → A'}</button><div class="spacer"></div>${canEditRoutes() ? '<button class="btn btn-orange btn-sm" id="addRoute">+ Tambah Rute</button>' : '<span class="pill muted">Mode lihat · tarif dikunci Owner</span>'}</div>
     <div class="toolbar rt-toolbar2">${zonaChips}</div>
-    <div class="tbl-wrap gf-wrap gf-scroll-all"><table class="gf-table tbl-rute"><thead><tr><th>Tujuan</th><th>Asal</th><th>Zona</th><th class="r">CDD 8T</th><th class="r">CDDL 10T</th><th class="r">FUSO 18T</th><th class="r">TRONTON 23T</th><th>Aksi</th></tr></thead>
+    <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-rute tbl-mobile"><thead><tr><th>Tujuan</th><th>Asal</th><th>Zona</th><th class="r">CDD 8T</th><th class="r">CDDL 10T</th><th class="r">FUSO 18T</th><th class="r">TRONTON 23T</th><th>Aksi</th></tr></thead>
     <tbody>${list.map(r => `<tr>
       <td class="rt-dest" title="${esc(r.dest || r.name)}">${esc(r.name)}${!uniform && r.customerId ? `<span class="sub-info">${esc(custName(r.customerId))}</span>` : ''}</td>
       <td class="rt-asal">${esc(shortOrigin(r.origin))}</td>
       <td><span class="zona-tag">${esc(zonaLabel(r.zona))}</span></td>
       <td class="money r">${num(r.prices.CDD)}</td><td class="money r">${num(r.prices.CDDL)}</td><td class="money r">${num(r.prices.FUSO)}</td><td class="money r">${num(r.prices.TRONTON)}</td>
-      <td class="rt-act"><button class="icon-btn" data-redit="${esc(r.name)}" title="Edit">✏️</button>${canDelete() ? `<button class="icon-btn icon-del" data-rdel="${esc(r.name)}" title="Hapus">🗑</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">Tidak ada rute cocok</div></td></tr>'}</tbody></table></div>
+      <td class="rt-act">${canEditRoutes() ? `<button class="icon-btn" data-redit="${esc(r.name)}" title="Edit">✏️</button>` : ''}${canDelete() ? `<button class="icon-btn icon-del" data-rdel="${esc(r.name)}" title="Hapus">🗑</button>` : ''}${!canEditRoutes() && !canDelete() ? '<span class="muted" title="Hanya lihat">👁</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">Tidak ada rute cocok</div></td></tr>'}</tbody></table></div>
     <p class="muted" style="margin-top:6px">Menampilkan ${list.length} dari ${all.length} rute · 1 rute = 4 harga armada. Ubah harga di sini tidak mengubah pesanan lama.</p>`;
   };
   VIEWS.routes_bind = () => {
-    $('#addRoute').onclick = () => routeForm();
+    const ar = $('#addRoute'); if (ar) ar.onclick = () => routeForm();
     const s = $('#rtSearch'); if (s) s.oninput = () => { RT.q = s.value; const pos = s.selectionStart; go('routes'); const n = $('#rtSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
     $('#rtSort').onclick = () => { RT.sort = RT.sort === 'az' ? 'za' : 'az'; go('routes'); };
     $$('#view [data-rzona]').forEach(b => b.onclick = () => { RT.zona = b.dataset.rzona; go('routes'); });
@@ -1766,11 +1813,15 @@
   function expensesView(filter) {
     const list = filter ? S.expenses.filter(e => expJenis(e) === filter) : S.expenses;
     const now = new Date(); const bln = list.filter(e => { const d = new Date(e.date); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); }).reduce((a, b) => a + b.amount, 0);
-    const title = filter === 'panjang' ? 'Beban Jangka Panjang' : filter === 'pendek' ? 'Beban Jangka Pendek' : 'Biaya bulan ini';
-    return `<div class="toolbar"><div class="pill">${title}: ${rp(bln)}</div><div class="spacer"></div><button class="btn btn-navy" id="addExp">+ Input Biaya</button></div>
-    <div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Jenis Beban</th><th>Uraian</th><th>Jumlah</th><th></th></tr></thead>
-    <tbody>${list.slice().reverse().map(e => `<tr><td>${fmtDate(e.date)}</td><td>${esc(e.category)}</td><td>${jenisBadge(e)}</td><td>${esc(e.note)}</td><td class="money">${rp(e.amount)}</td>
-    <td><div class="row-actions"><button class="btn btn-sm" data-eedit="${e.id}">Edit</button><button class="btn btn-sm btn-danger" data-del="${e.id}">Hapus</button></div></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Belum ada biaya</div></td></tr>'}</tbody></table></div>`;
+    const staff = isStaff();
+    const title = filter === 'panjang' ? 'Beban Jangka Panjang' : filter === 'pendek' ? 'Beban Jangka Pendek' : (staff ? 'Biaya per Trip' : 'Biaya bulan ini');
+    /* Admin Terbatas: TIDAK ada total biaya per bulan/periode — hanya jumlah catatan & biaya per trip. */
+    const sumPill = staff ? `<div class="pill">${title}: ${list.length} catatan</div>` : `<div class="pill">${title}: ${rp(bln)}</div>`;
+    const tripOf = (e) => { const s = e.sjId ? find('sj', e.sjId) : null; return s ? s.no : (e.tripRef || '-'); };
+    return `<div class="toolbar">${sumPill}<div class="spacer"></div><button class="btn btn-navy" id="addExp">+ Input Biaya</button></div>
+    <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>Tanggal</th><th>Trip / SJ</th><th>Kategori</th><th>Jenis Beban</th><th>Uraian</th><th class="r">Jumlah</th><th></th></tr></thead>
+    <tbody>${list.slice().reverse().map(e => `<tr><td>${fmtDate(e.date)}</td><td>${esc(tripOf(e))}</td><td>${esc(e.category)}</td><td>${jenisBadge(e)}${e.batal ? ' <span class="badge b-cancel">Batal</span>' : ''}</td><td>${esc(e.note)}</td><td class="money">${rp(e.amount)}</td>
+    <td><div class="row-actions"><button class="btn btn-sm" data-eedit="${e.id}">Edit</button>${staff ? (e.batal ? '' : `<button class="btn btn-sm" data-ecancel="${e.id}">⛔ Batalkan</button>`) : `<button class="btn btn-sm btn-danger" data-del="${e.id}">Hapus</button>`}</div></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Belum ada biaya</div></td></tr>'}</tbody></table></div>`;
   }
   VIEWS.expenses = () => expensesView(null);
   VIEWS.expShort = () => expensesView('pendek');
@@ -1779,23 +1830,32 @@
     const defJenis = CUR === 'expLong' ? 'panjang' : 'pendek';
     $('#addExp').onclick = () => expForm({}, defJenis);
     $$('#view [data-eedit]').forEach(b => b.onclick = () => expForm(find('expenses', b.dataset.eedit), defJenis));
+    $$('#view [data-ecancel]').forEach(b => b.onclick = () => {
+      const e = find('expenses', b.dataset.ecancel); if (!e) return;
+      cancelForm('Biaya ' + (e.no || e.category), 'Batalkan biaya ini? Data tetap tersimpan dengan status Batal.', (reason) => {
+        e.batal = true; e.cancelReason = reason; e.cancelledBy = USER ? USER.name : ''; e.cancelledAt = new Date().toISOString();
+        save(); go(CUR); toast('Biaya dibatalkan');
+      });
+    });
     $$('#view [data-del]').forEach(b => b.onclick = () => { if (confirm('Hapus biaya? Mutasi kas terkait ikut dihapus.')) { S.expenses = S.expenses.filter(e => e.id !== b.dataset.del); S.cashTx = S.cashTx.filter(t => !(t.src === 'expense' && t.refId === b.dataset.del)); save(); go(CUR); } });
   };
   const EXP_CATS = ['BBM', 'Gaji Driver', 'Perawatan/Service', 'Bayar Tol', 'Retribusi/Parkir', 'Administrasi', 'Asuransi', 'Sewa/Kontrak', 'Perizinan/Legal', 'Pajak', 'Bunga Pinjaman', 'Penyusutan', 'Lainnya'];
   function expForm(e = {}, defJenis = 'pendek') {
     const linked = S.cashTx.find(t => t.src === 'expense' && t.refId === e.id);
-    /* Sumber dana: kas perusahaan atau pinjaman (Sahlan/Dian dll). Biaya lama = dari pinjaman. */
-    const srcSel = e.id ? (e.srcKind === 'kas' ? 'kas' : (e.debtId || 'pinjaman')) : 'kas';
+    /* Sumber dana: kas perusahaan atau pinjaman (Sahlan/Dian dll). Biaya lama = dari pinjaman.
+       Admin Terbatas: hanya kas (hutang tertutup); biaya per-trip boleh ditautkan ke Surat Jalan. */
+    const srcSel = isStaff() ? 'kas' : (e.id ? (e.srcKind === 'kas' ? 'kas' : (e.debtId || 'pinjaman')) : 'kas');
     modal(e.id ? 'Edit Biaya' : 'Input Biaya Operasional', `
     <div class="grid g2"><div class="field"><label>Tanggal</label><input id="e_date" type="date" value="${e.date || today()}"></div>
     <div class="field"><label>Kategori</label><select id="e_cat">${EXP_CATS.map(c => `<option ${c === e.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
+    <div class="field"><label>Trip / Surat Jalan (biaya per pengiriman)</label><select id="e_sj"><option value="">— umum / tanpa trip —</option>${S.sj.filter(s => s.status !== 'batal').slice().reverse().map(s => `<option value="${s.id}" ${e.sjId === s.id ? 'selected' : ''}>${esc(s.no)} — ${esc(s.dest || '-')}</option>`).join('')}</select></div>
     <div class="field"><label>Jenis Beban</label><select id="e_jenis"><option value="pendek" ${(e.jenis || defJenis) !== 'panjang' ? 'selected' : ''}>Jangka Pendek (rutin/bulanan)</option><option value="panjang" ${(e.jenis || defJenis) === 'panjang' ? 'selected' : ''}>Jangka Panjang (tahunan/multi-tahun)</option></select></div>
     <div class="field"><label>Jumlah (Rp)</label><input id="e_amt" type="number" value="${e.amount || ''}"></div>
     <div class="field"><label>Uraian</label><input id="e_note" value="${esc(e.note)}"></div>
     <div class="field"><label>Sumber Dana *</label><select id="e_src">
       <option value="kas" ${srcSel === 'kas' ? 'selected' : ''}>Kas/BCA Perusahaan (memotong saldo kas)</option>
-      <option value="pinjaman" ${srcSel === 'pinjaman' ? 'selected' : ''}>Pinjaman (biaya lama — tidak memotong BCA)</option>
-      ${S.debts.map(dd => `<option value="${dd.id}" ${srcSel === dd.id ? 'selected' : ''}>Pinjaman ${esc(dd.creditor)} (tidak memotong BCA)</option>`).join('')}
+      ${isStaff() ? '' : `<option value="pinjaman" ${srcSel === 'pinjaman' ? 'selected' : ''}>Pinjaman (biaya lama — tidak memotong BCA)</option>
+      ${S.debts.map(dd => `<option value="${dd.id}" ${srcSel === dd.id ? 'selected' : ''}>Pinjaman ${esc(dd.creditor)} (tidak memotong BCA)</option>`).join('')}`}
     </select></div>
     <div class="field"><label>Bayar dari Akun (khusus sumber Kas/BCA)</label><select id="e_acc"><option value="">— Pilih akun kas/bank —</option>${S.cashAccounts.map(a => `<option value="${a.id}" ${linked && linked.accountId === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
     <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
@@ -1809,7 +1869,7 @@
       const prevAmt = prev ? prev.amount : 0;
       const prevDebt = prev ? (prev.debtId || '') : '';
       const src = $('#e_src').value;
-      const d = { id: e.id || rid('exp'), no: e.no || DB.nextNo('expense', 'BIAYA-'), date: $('#e_date').value, category: $('#e_cat').value, jenis: $('#e_jenis').value, amount: a, note: $('#e_note').value };
+      const d = { id: e.id || rid('exp'), no: e.no || DB.nextNo('expense', 'BIAYA-'), date: $('#e_date').value, category: $('#e_cat').value, jenis: $('#e_jenis').value, amount: a, note: $('#e_note').value, sjId: $('#e_sj').value || '' };
       d.srcKind = src === 'kas' ? 'kas' : 'pinjaman';
       d.debtId = (src !== 'kas' && src !== 'pinjaman') ? src : (src === 'pinjaman' ? prevDebt : '');
       if (!e.id) S.expenses.push(d); else S.expenses[S.expenses.findIndex(x => x.id === d.id)] = d;
@@ -1831,7 +1891,7 @@
   }); }
 
   /* ===================== INVOICE & PENAGIHAN ===================== */
-  const invStatus = { belum: ['Draf', 'b-wait'], terkirim: ['Ditagih', 'b-prog'], lunas: ['Lunas', 'b-lunas'] };
+  const invStatus = { belum: ['Draf', 'b-wait'], terkirim: ['Ditagih', 'b-prog'], lunas: ['Lunas', 'b-lunas'], batal: ['Batal', 'b-cancel'] };
   /* ---- Invoice gabungan dari tab Belum Ditagih: maks 5 SJ, customer wajib sama ---- */
   let UNINV_SEL = [];
   const UNINV_MAX = 5;
@@ -2000,12 +2060,20 @@
       toast('Invoice gabungan ' + r.invoice.no + ' dibuat — ' + r.invoice.sjIds.length + ' SJ tertaut & terkunci dari Belum Ditagih');
     };
     const cl = $('#uninvClear'); if (cl) cl.onclick = () => { UNINV_SEL = []; refreshTbl('invoices'); };
-    $$('[data-edit]', root).forEach(b => b.onclick = () => invoiceForm(find('invoices', b.dataset.edit)));
+    $$('[data-edit]', root).forEach(b => b.onclick = () => { const i = find('invoices', b.dataset.edit); if (isStaff() && i.status === 'lunas') return toast('Invoice sudah LUNAS — hanya Owner/Admin Utama yang boleh mengubah', true); invoiceForm(i); });
+    $$('[data-icancel]', root).forEach(b => b.onclick = () => {
+      const i = find('invoices', b.dataset.icancel); if (!i) return;
+      if (i.status === 'lunas') return toast('Invoice sudah LUNAS — tidak bisa dibatalkan oleh Admin Terbatas', true);
+      cancelForm('Invoice ' + i.no, 'Batalkan invoice ini? Data tetap tersimpan dengan status Batal; SJ terkait kembali bisa ditagih.', (reason) => {
+        i.status = 'batal'; i.cancelReason = reason; i.cancelledBy = USER ? USER.name : ''; i.cancelledAt = new Date().toISOString();
+        save(); go('invoices'); toast('Invoice dibatalkan');
+      });
+    });
     $$('[data-print]', root).forEach(b => b.onclick = () => printInvoice(b.dataset.print));
     $$('[data-invpdf]', root).forEach(b => b.onclick = () => downloadInvoice(b.dataset.invpdf));
     $$('[data-pay]', root).forEach(b => b.onclick = () => paymentForm(find('invoices', b.dataset.pay)));
     $$('[data-view]', root).forEach(b => b.onclick = () => sjDetail(b.dataset.view));
-    $$('[data-del]', root).forEach(b => b.onclick = () => { if (confirm('Hapus invoice?')) { S.invoices = S.invoices.filter(i => i.id !== b.dataset.del); save(); go('invoices'); } });
+    $$('[data-del]', root).forEach(b => b.onclick = () => { const i = find('invoices', b.dataset.del); if (isStaff() && i.status === 'lunas') return toast('Invoice LUNAS tidak bisa dihapus Admin Terbatas', true); if (confirm('Hapus invoice?')) { S.invoices = S.invoices.filter(i => i.id !== b.dataset.del); save(); go('invoices'); } });
   }
   function invDetail(id) {
     const i = find('invoices', id); if (!i) return;
@@ -2085,11 +2153,13 @@
       if (!i.id && (i.sjIds || []).length) applySjSel(); else calc();
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => {
+        if (isStaff() && i.id && i.status === 'lunas') return toast('Invoice sudah LUNAS — hanya Owner/Admin Utama yang boleh mengubah', true);
         const c = calc();
         const selIds = $$('.i_sj:checked').map(x => x.value);
         if (!c.dpp) return toast(selIds.length ? 'Ongkos SJ terpilih masih Rp 0 — isi Nilai Jasa manual atau lengkapi ongkos di Surat Jalan' : 'Isi nilai jasa / pilih SJ', true);
-        /* Pindahkan SJ yang sudah ditagih di invoice lain (belum lunas) ke invoice ini */
-        const others = S.invoices.filter(x => x.id !== i.id && (x.sjIds || []).some(sid => selIds.includes(sid)));
+        /* Pindahkan SJ yang sudah ditagih di invoice lain (belum lunas) ke invoice ini.
+           Admin Terbatas: tidak memindahkan/menghapus invoice lain (data aman, server menjaga). */
+        const others = isStaff() ? [] : S.invoices.filter(x => x.id !== i.id && (x.sjIds || []).some(sid => selIds.includes(sid)));
         if (others.some(o => o.status === 'lunas')) return toast('Ada SJ yang sudah LUNAS di invoice lain — batalkan centangnya', true);
         if (others.length && !confirm('Sebagian SJ sudah ditagih di ' + others.map(o => o.no).join(', ') + '.\n\nPindahkan ke invoice ini? Invoice lama akan dihitung ulang (dihapus bila tidak tersisa SJ).')) return;
         others.forEach(o => { o.sjIds = o.sjIds.filter(sid => !selIds.includes(sid)); });
@@ -2591,6 +2661,37 @@
     const ym = $('#repYm'); if (ym) ym.onchange = () => { REP.ym = ym.value || today().slice(0, 7); go('reports'); };
     const yr = $('#repYear'); if (yr) yr.onchange = () => { REP.year = Number(yr.value) || new Date().getFullYear(); go('reports'); };
   };
+  /* ===== Laporan Piutang (v58) — boleh untuk Admin Terbatas; TANPA laba/biaya ===== */
+  VIEWS.piutang = () => {
+    const open = S.invoices.filter(i => i.status !== 'lunas' && i.status !== 'batal');
+    const total = open.reduce((a, i) => a + (Number(i.total || i.amount) || 0), 0);
+    const t = Date.now();
+    const overdue = open.filter(i => i.due && new Date(i.due).getTime() < t);
+    const overdueVal = overdue.reduce((a, i) => a + (Number(i.total || i.amount) || 0), 0);
+    const rows = open.slice().sort((a, b) => String(a.due || a.date).localeCompare(String(b.due || b.date))).map(i => {
+      const age = Math.floor((t - new Date(i.date)) / 864e5);
+      const jt = i.due ? Math.floor((t - new Date(i.due)) / 864e5) : null;
+      const late = jt !== null && jt > 0;
+      return `<tr class="rise"><td><strong>${esc(i.no)}</strong></td><td>${fmtDate(i.date)}</td><td>${esc(custName(i.customerId))}</td><td>${i.due ? fmtDate(i.due) : '-'}</td><td>${age} hari</td><td>${late ? `<span class="badge b-cancel">Telat ${jt} hari</span>` : '<span class="badge b-wait">Belum JT</span>'}</td><td class="money">${rp(i.total || i.amount)}</td><td>${payBadge(i)}</td></tr>`;
+    }).join('');
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Piutang Belum Lunas: <strong>${rp(total)}</strong></div><div class="pill" style="border-color:var(--orange);color:var(--orange)">Jatuh Tempo: <strong>${rp(overdueVal)}</strong> (${overdue.length} invoice)</div><div class="spacer"></div><div class="pill">${open.length} invoice terbuka</div></div>
+    <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>Jatuh Tempo</th><th>Umur</th><th>Status JT</th><th class="r">Tagihan</th><th>Bayar</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="8"><div class="empty">Tidak ada piutang terbuka.</div></td></tr>'}</tbody></table></div>`;
+  };
+  VIEWS.piutang_bind = () => {};
+  /* ===== Catatan Aktivitas (v58) — HANYA Owner. Siapa/kapan/data apa/nilai sebelum & sesudah.
+     Log dihasilkan SERVER (tahan utak-atik); klien tidak bisa menulis/menghapus. ===== */
+  const ACT_BADGE = { tambah: '<span class="badge b-done">＋ Tambah</span>', edit: '<span class="badge b-prog">✎ Edit</span>', batal: '<span class="badge b-cancel">⛔ Batal</span>', 'terima-pembayaran': '<span class="badge b-lunas">💰 Terima Pembayaran</span>' };
+  const actSnap = (v) => v == null ? '<span class="muted">(baru)</span>' : `<div class="clamp2"><code>${esc(JSON.stringify(v))}</code></div><button class="btn btn-sm btn-ghost act-more" data-snap="${esc(JSON.stringify(v))}">lihat</button>`;
+  VIEWS.activity = () => {
+    const logs = (S.statusLog || []).filter(l => l.kind === 'activity').slice().reverse();
+    return `<div class="toolbar"><div class="pill">Catatan Aktivitas — ${logs.length} perubahan tercatat</div><div class="spacer"></div><div class="pill muted">Dicatat otomatis oleh server · hanya Owner</div></div>
+    <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Data</th><th>Sebelum</th><th>Sesudah</th><th>Alasan</th></tr></thead>
+    <tbody>${logs.map(l => `<tr class="rise"><td>${new Date(l.ts).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(l.user)}</td><td>${ACT_BADGE[l.action] || esc(l.action)}</td><td><strong>${esc(l.collLabel || l.coll)}</strong><br><span class="muted">${esc(l.ref)}</span></td><td>${actSnap(l.before)}</td><td>${actSnap(l.after)}</td><td><div class="clamp2">${esc(l.reason || '-')}</div></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Belum ada aktivitas tercatat.</div></td></tr>'}</tbody></table></div>`;
+  };
+  VIEWS.activity_bind = () => {
+    $$('#view .act-more').forEach(b => b.onclick = () => modal('Detail Nilai', `<pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(JSON.parse(b.dataset.snap), null, 2))}</pre>`, () => {}));
+  };
   async function printReport() {
     const st = reportStats(); const c = S.company;
     const row = (l, v, b) => `<tr><td>${b ? '<strong>' + l + '</strong>' : l}</td><td class="right">${b ? '<strong>' + rp(v) + '</strong>' : rp(v)}</td></tr>`;
@@ -2926,7 +3027,7 @@
     $('#mSave').onclick = () => { const n = $('#cu_name').value.trim(); if (!n) return toast('Nama wajib', true);
       const data = { name: n, company: $('#cu_company').value.trim(), phone: $('#cu_phone').value, npwp: $('#cu_npwp').value, address: $('#cu_addr').value };
       if (edit) Object.assign(edit, data); else S.customers.push(Object.assign({ id: rid('cus') }, data));
-      save(); closeModal(); toast(edit ? 'Pelanggan disimpan' : 'Pelanggan ditambahkan'); if (cb) cb(); else go(edit ? 'pelanggan' : 'settings'); };
+      save(); closeModal(); toast(edit ? 'Pelanggan disimpan' : 'Pelanggan ditambahkan'); if (cb) cb(); else go('pelanggan'); };
   }); }
 
   /* Data driver: nama, no HP, plat default — otomatis tersinkron ke Surat Jalan */

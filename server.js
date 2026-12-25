@@ -120,9 +120,12 @@ function clientState(user) {
     out.dispatches = out.dispatches.filter(d => d.driverId === user.id);
   }
   if (user.role === 'staff') {
-    /* Admin Terbatas: tanpa data keuangan (biaya, hutang, aset, opname, stok, modal) */
-    out.expenses = []; out.debts = []; out.assets = []; out.audits = []; out.stock = [];
+    /* Admin Terbatas (Karim): operasional penuh. Keuangan sensitif DITUTUP di server:
+       hutang, aset, opname, stok, modal, dan Catatan Aktivitas tidak dikirim.
+ Biaya per-trip BOLEH dilihat/diinput; total bulanan tidak dihitung di klien admin. */
+    out.debts = []; out.assets = []; out.audits = []; out.stock = [];
     out.finance = { modal: 0, kasAwal: 0 };
+    out.statusLog = [];
   }
   return out;
 }
@@ -135,6 +138,32 @@ const PERM_COLLECTIONS = {
   cash: ['cashAccounts', 'cashTx'], audit: ['audits', 'stock', 'cashAccounts', 'cashTx'], stock: ['stock'], assets: ['assets']
 };
 function maxCounters(a, b) { const out = Object.assign({}, a); for (const k in (b || {})) out[k] = Math.max(Number(out[k]) || 0, Number(b[k]) || 0); return out; }
+/* Catatan Aktivitas sisi-server (tahan utak-atik): setiap tambah/edit/batal/terima pembayaran
+   oleh Admin Terbatas dicatat siapa, kapan, data apa, nilai sebelum & sesudah. Klien tidak bisa
+   menulis/menghapus log ini — server yang menghasilkan dari diff state. Hanya Owner yang melihat. */
+const ACT_COLL = { orders: 'Pesanan', dispatches: 'Penugasan', sj: 'Surat Jalan', invoices: 'Invoice', payments: 'Pembayaran', expenses: 'Biaya', customers: 'Pelanggan', vehicles: 'Armada' };
+const actRef = (c, r) => r.no || r.si || r.ref || r.name || r.plate || r.id;
+function logStaffActivity(before, after, user) {
+  const log = (after.statusLog = (before.statusLog || []).slice());
+  const snap = (r) => { const c = Object.assign({}, r); delete c.createdBy; return c; };
+  for (const coll in ACT_COLL) {
+    const oldArr = before[coll] || [], newArr = after[coll] || [];
+    const oldById = new Map(oldArr.map(r => [r.id, r]));
+    const newById = new Map(newArr.map(r => [r.id, r]));
+    newArr.forEach(r => {
+      const old = oldById.get(r.id);
+      if (!old) {
+        log.push({ id: 'act_' + Math.random().toString(36).slice(2, 10), ts: new Date().toISOString(), userId: user.id, user: user.name, kind: 'activity', action: 'tambah', coll, collLabel: ACT_COLL[coll], ref: actRef(coll, r), before: null, after: snap(r), reason: r.cancelReason || '' });
+      } else if (JSON.stringify(old) !== JSON.stringify(r)) {
+        let action = 'edit';
+        if (coll === 'invoices' && old.status !== 'lunas' && r.status === 'lunas') action = 'terima-pembayaran';
+        else if (r.status === 'batal' && old.status !== 'batal') action = 'batal';
+        else if (coll === 'expenses' && r.batal && !old.batal) action = 'batal';
+        log.push({ id: 'act_' + Math.random().toString(36).slice(2, 10), ts: new Date().toISOString(), userId: user.id, user: user.name, kind: 'activity', action, coll, collLabel: ACT_COLL[coll], ref: actRef(coll, r), before: snap(old), after: snap(r), reason: r.cancelReason || '' });
+      }
+    });
+  }
+}
 function mergeState(incoming, user, deviceId) {
   const inc = JSON.parse(JSON.stringify(incoming || {}));
   delete inc.session;
@@ -153,18 +182,34 @@ function mergeState(incoming, user, deviceId) {
     const allow = new Set(['statusLog']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
   } else if (user.role === 'staff') {
-    /* Admin Terbatas: HANYA koleksi operasional — keuangan & pengaturan ditolak di server */
+    /* Admin Terbatas (Karim): operasional penuh. DITOLAK di server: hutang, tarif rute,
+       pengaturan (company/tax/finance/users), aset, stok, opname, kas akun. Hapus permanen TIDAK
+       bisa — record lama selalu dipertahankan (union by id); pembatalan = status 'batal' + alasan.
+       Invoice LUNAS terkunci untuk staff (hanya Owner/Admin Utama yang boleh mengubah). */
     out = Object.assign({}, state);
-    const staffPerms = ['orders', 'dispatch', 'sj', 'tracking', 'routes', 'invoices', 'payments'];
-    const allow = new Set(['customers', 'vehicles', 'statusLog']);
-    staffPerms.forEach(p => (PERM_COLLECTIONS[p] || []).forEach(c => allow.add(c)));
-    for (const c of allow) if (c in inc) out[c] = inc[c];
-    /* Staff boleh MENAMBAH driver baru langsung (tanpa persetujuan Admin Utama, tanpa mengubah akun lain) */
+    const allowCols = ['orders', 'dispatches', 'sj', 'invoices', 'payments', 'expenses', 'customers', 'vehicles', 'cashTx'];
+    for (const c of allowCols) {
+      if (!Array.isArray(inc[c])) continue;
+      const oldArr = state[c] || [];
+      const oldById = new Map(oldArr.map(r => [r.id, r]));
+      const merged = oldArr.map(r => {
+        const u = inc[c].find(x => x.id === r.id);
+        if (!u) return r;                                        /* tidak ada hapus permanen */
+        if (c === 'invoices' && r.status === 'lunas') return r;  /* invoice lunas terkunci */
+        return u;
+      });
+      inc[c].forEach(u => { if (u && u.id && !oldById.has(u.id)) merged.push(u); });
+      out[c] = merged;
+    }
+    if (inc.positions && typeof inc.positions === 'object') out.positions = Object.assign({}, state.positions, inc.positions);
+    /* Staff boleh MENAMBAH driver baru langsung (tanpa mengubah akun lain / PIN orang lain) */
     if (Array.isArray(inc.users)) {
       const ids = new Set(state.users.map(u => u.id));
       const newDrv = inc.users.filter(u => !ids.has(u.id) && u.role === 'driver');
-      if (newDrv.length) out.users = state.users.concat(newDrv.map(u => Object.assign({}, u, { role: 'driver' })));
+      if (newDrv.length) out.users = state.users.concat(newDrv.map(u => Object.assign({}, u, { role: 'driver', pin: u.pin || '3333' })));
     }
+    /* Catatan Aktivitas dihasilkan server (klien tidak bisa menulis/menghapus log ini) */
+    logStaffActivity(state, out, user);
   } else { // driver: hanya data tugasnya sendiri
     out = Object.assign({}, state);
     const mineD = new Set(state.dispatches.filter(d => d.driverId === user.id).map(d => d.id));

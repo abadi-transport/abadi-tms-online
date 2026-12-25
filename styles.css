@@ -789,4 +789,8 @@ input,select,textarea{padding:8px;font-size:13px;min-height:38px;border-radius:7
 .tbl-uninv .gf-pick input,.tbl-uninv .gf-pick .pick-num{vertical-align:middle}
 /* v56c: checkbox ringkas tanpa min-height global */
 #view .tbl-uninv input[type="checkbox"],.ug-card input[type="checkbox"]{min-height:0;width:16px;height:16px;padding:0;margin:0;vertical-align:middle}
-#view .tbl-uninv .btn-sm{padding:2px 8px;font-size:11.5px}
+#view .tbl-uninv .btn-sm{padding:2px 8px;font-size:11.5px}/* v58: tabel yang tetap tampil di HP (tanpa m-cards) — Biaya per Trip, Rute, Piutang, Catatan Aktivitas */
+@media(max-width:900px){
+  .gf-table.tbl-mobile{display:table}
+  #view .gf-wrap-mobile{overflow-x:auto;-webkit-overflow-scrolling:touch;max-height:none}
+}
