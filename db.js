@@ -29,12 +29,12 @@ const DB = (() => {
   async function init() {
     const d = await api('/api/state');
     if (d.ok) { applyState(d.state); rev = d.rev; authed = true; openEvents(); }
-    else { applyState({ users: d.users || [] }); authed = false; }
+    else { applyState({}); authed = false; }   /* v59: server tidak mengirim daftar akun ke halaman login */
     return authed;
   }
 
-  async function login(userId, pin) {
-    const d = await api('/api/login', 'POST', { userId, pin });
+  async function login(username, pin) {
+    const d = await api('/api/login', 'POST', { username, pin });
     applyState(d.state); rev = d.rev; authed = true; openEvents();
     return d;
   }

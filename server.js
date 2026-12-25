@@ -58,6 +58,7 @@ const seed = () => ({
 let state = seed();
 let mediaMeta = [];          // [{id,sjId,momen,kind,ts,mime,uploadedBy}]
 let sessions = {};           // token -> userId
+const loginFails = {};       // v59: batas percobaan PIN salah (key -> {n, until})
 let rev = 0;
 const sseClients = new Set();
 
@@ -164,6 +165,86 @@ function logStaffActivity(before, after, user) {
     });
   }
 }
+/* ---------- v59: pengaman master & pengguna (server-side) ---------- */
+/* Di mana sebuah master dipakai (untuk pesan tolak yang jelas). */
+function masterUsage(coll, id, st) {
+  const where = [];
+  if (coll === 'customers') {
+    const o = st.orders.filter(x => x.customerId === id).length;
+    const s = st.sj.filter(x => x.customerId === id).length;
+    const i = st.invoices.filter(x => x.customerId === id).length;
+    if (o) where.push(o + ' pesanan'); if (s) where.push(s + ' surat jalan'); if (i) where.push(i + ' invoice');
+  } else if (coll === 'vehicles') {
+    const v = (st.vehicles || []).find(x => x.id === id) || {};
+    const d = st.dispatches.filter(x => x.vehicleId === id).length;
+    const s = st.sj.filter(x => v.plate && x.plate === v.plate).length;
+    if (d) where.push(d + ' penugasan'); if (s) where.push(s + ' surat jalan');
+  } else if (coll === 'users') {
+    const d = st.dispatches.filter(x => x.driverId === id).length;
+    const s = st.sj.filter(x => x.driverId === id).length;
+    if (d) where.push(d + ' penugasan'); if (s) where.push(s + ' surat jalan');
+  } else if (coll === 'debts') {
+    const e = st.expenses.filter(x => x.debtId === id).length;
+    const c = st.cashTx.filter(x => x.src === 'debt' && x.refId === id).length;
+    if (e) where.push(e + ' biaya'); if (c) where.push(c + ' mutasi kas');
+  }
+  return where;
+}
+/* Hapus master (Pelanggan/Armada/Driver/Ekspedisi) HANYA owner & bila belum dipakai.
+   Selain itu record dipertahankan — penghapusan ditolak di server (admin/staff tidak bisa). */
+function guardMasterDeletions(before, out, user) {
+  for (const coll of ['customers', 'vehicles', 'debts']) {
+    if (!Array.isArray(out[coll]) || !Array.isArray(before[coll])) continue;
+    const keep = new Set(out[coll].map(r => r.id));
+    before[coll].forEach(r => {
+      if (keep.has(r.id)) return;
+      if (user.role !== 'owner' || masterUsage(coll, r.id, before).length) out[coll].push(r);
+    });
+  }
+  if (Array.isArray(out.users) && Array.isArray(before.users)) {
+    const keep = new Set(out.users.map(u => u.id));
+    before.users.forEach(u => {
+      if (keep.has(u.id) || u.role !== 'driver') return;
+      if (user.role !== 'owner' || masterUsage('users', u.id, before).length) out.users.push(u);
+    });
+  }
+}
+/* Akun akses penuh (Owner & Admin Utama) dan akun sendiri tidak boleh dihapus/dinonaktifkan. */
+function guardUserProtection(before, out, user) {
+  if (!Array.isArray(out.users) || !Array.isArray(before.users)) return;
+  const isFull = u => u.role === 'owner' || u.role === 'admin';
+  const keep = new Set(out.users.map(u => u.id));
+  before.users.forEach(old => {
+    const cur = out.users.find(u => u.id === old.id);
+    if (!cur) { if (isFull(old) || old.id === user.id) out.users.push(old); return; }
+    if (cur.active === false && old.active !== false && (isFull(old) || old.id === user.id)) cur.active = true;
+  });
+}
+/* Catatan Aktivitas untuk semua peran: kelola pengguna (reset PIN/edit/nonaktif/hapus) & hapus master.
+   PIN tidak pernah disimpan mentah di log (disamarkan). */
+function logPrivActivity(before, out, user) {
+  const log = (out.statusLog = (out.statusLog || before.statusLog || []).slice());
+  const push = (action, coll, collLabel, ref, b, a, reason) => log.push({ id: 'act_' + Math.random().toString(36).slice(2, 10), ts: new Date().toISOString(), userId: user.id, user: user.name, kind: 'activity', action, coll, collLabel, ref, before: b, after: a, reason: reason || '' });
+  if (Array.isArray(out.users) && Array.isArray(before.users)) {
+    const oldById = new Map(before.users.map(u => [u.id, u]));
+    const newById = new Map(out.users.map(u => [u.id, u]));
+    out.users.forEach(u => {
+      const old = oldById.get(u.id);
+      if (!old) { push('tambah-user', 'users', 'Pengguna', u.name, null, { name: u.name, role: u.role, username: u.username }); return; }
+      if (u.pin && old.pin !== u.pin) push('reset-pin', 'users', 'Pengguna', u.name, { pin: '••••' }, { pin: '••••' }, 'PIN direset oleh ' + user.name);
+      if (old.active !== false && u.active === false) push('nonaktifkan', 'users', 'Pengguna', u.name, { active: true }, { active: false });
+      if (old.active === false && u.active !== false) push('aktifkan', 'users', 'Pengguna', u.name, { active: false }, { active: true });
+      if (old.name !== u.name || (old.phone || '') !== (u.phone || '')) push('edit-user', 'users', 'Pengguna', u.name, { name: old.name, phone: old.phone || '' }, { name: u.name, phone: u.phone || '' });
+    });
+    before.users.forEach(old => { if (!newById.has(old.id)) push('hapus-user', 'users', 'Pengguna', old.name, { name: old.name, role: old.role }, null); });
+  }
+  const ML = { customers: 'Pelanggan', vehicles: 'Armada', debts: 'Ekspedisi / Hutang' };
+  for (const coll in ML) {
+    if (!Array.isArray(out[coll]) || !Array.isArray(before[coll])) continue;
+    const keep = new Set(out[coll].map(r => r.id));
+    before[coll].forEach(r => { if (!keep.has(r.id)) push('hapus', coll, ML[coll], r.name || r.creditor || r.plate || r.id, r, null); });
+  }
+}
 function mergeState(incoming, user, deviceId) {
   const inc = JSON.parse(JSON.stringify(incoming || {}));
   delete inc.session;
@@ -177,9 +258,10 @@ function mergeState(incoming, user, deviceId) {
   if (user.role === 'admin') {
     out = Object.assign({}, state, inc);
   } else if (user.role === 'owner') {
-    /* Owner: menulis semua modul operasional, TIDAK boleh mengubah Pengaturan (users/company/tax/finance/customers/vehicles/destinations) */
+    /* Owner: menulis semua modul operasional + master (pelanggan/armada/ekspedisi).
+       TIDAK boleh mengubah Pengaturan (users/company/tax/finance/destinations). Hapus master dijaga guardMasterDeletions. */
     out = Object.assign({}, state);
-    const allow = new Set(['statusLog']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
+    const allow = new Set(['statusLog', 'customers', 'vehicles']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
   } else if (user.role === 'staff') {
     /* Admin Terbatas (Karim): operasional penuh. DITOLAK di server: hutang, tarif rute,
@@ -264,6 +346,10 @@ function mergeState(incoming, user, deviceId) {
   });
   // PIN tidak dikirim ke klien — pertahankan PIN tersimpan saat admin menyimpan users
   if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; return u; });
+  /* v59: pengaman hapus master (owner-only & belum dipakai), proteksi akun penuh/sendiri, catatan aktivitas */
+  guardMasterDeletions(state, out, user);
+  guardUserProtection(state, out, user);
+  logPrivActivity(state, out, user);
   out.counters = maxCounters(state.counters, inc.counters);
   out.session = null;
   return out;
@@ -300,15 +386,30 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/state' && req.method === 'GET') {
-    if (!user) return send(res, 200, { ok: false, users: state.users.map(u => ({ id: u.id, name: u.name, role: u.role })) });
+    /* v59: halaman login TIDAK menerima daftar pengguna (tidak ada dropdown akun). */
+    if (!user) return send(res, 200, { ok: false });
     return send(res, 200, { ok: true, rev, state: clientState(user) });
   }
 
   if (p === '/api/login' && req.method === 'POST') {
     const b = JSON.parse((await readBody(req)).toString() || '{}');
-    const u = state.users.find(x => x.id === b.userId);
-    if (!u || String(b.pin) !== String(u.pin)) return send(res, 401, { ok: false, error: 'PIN salah' });
-    if (u.active === false) return send(res, 403, { ok: false, error: 'Akun ini dinonaktifkan oleh Admin 1 — hubungi admin' });
+    /* v59: login pakai Nama Akun (username, case-insensitive) + PIN. userId lama tetap didukung utk kompatibilitas. */
+    const uname = String(b.username || '').trim().toLowerCase();
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    const key = (uname || String(b.userId || '')) + '|' + ip;
+    const now = Date.now();
+    const rec = loginFails[key] || { n: 0, until: 0 };
+    if (rec.until > now) return send(res, 429, { ok: false, error: 'Terlalu banyak percobaan salah. Coba lagi dalam ' + Math.ceil((rec.until - now) / 1000) + ' detik.' });
+    const u = (b.userId && state.users.find(x => x.id === b.userId))
+      || state.users.find(x => String(x.username || '').toLowerCase() === uname)
+      || state.users.find(x => String(x.name || '').toLowerCase() === uname);
+    /* Pesan umum — tidak membocorkan apakah akun ada atau tidak. */
+    if (!u || String(b.pin) !== String(u.pin)) {
+      rec.n++; if (rec.n >= 5) { rec.until = now + 60000; rec.n = 0; } loginFails[key] = rec;
+      return send(res, 401, { ok: false, error: 'Nama akun atau PIN salah' });
+    }
+    if (u.active === false) return send(res, 403, { ok: false, error: 'Akun ini dinonaktifkan — hubungi Admin 1' });
+    delete loginFails[key];
     const token = crypto.randomBytes(24).toString('hex');
     sessions[token] = u.id; persist();
     return send(res, 200, { ok: true, rev, state: clientState(u) }, { 'Set-Cookie': 'sid=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000' });
