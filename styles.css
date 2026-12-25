@@ -690,3 +690,103 @@ input,select,textarea{padding:8px;font-size:13px;min-height:38px;border-radius:7
   .g2{grid-template-columns:1fr}
   .dh-greet{font-size:15px}
 }
+/* ===== v56: A Belum Ditagih ringkas + Grid, C Rute ringkas, D Dashboard gaya mobile ===== */
+/* A: tab Belum Ditagih ringkas */
+#view.uninv-compact .page-head{display:none}
+.inv-sumline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.mini-pill{font-size:11px;color:var(--muted);background:#fff;border:1px solid var(--line);border-radius:14px;padding:2px 9px}
+.mini-pill strong{color:var(--navy)}
+.mini-pill.mp-orange{border-color:var(--orange);color:var(--orange)}.mini-pill.mp-orange strong{color:var(--orange)}
+.inv-ctrl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.inv-ctrl .chip-row{margin:0}
+.inv-ctrl .search{max-width:200px;min-height:32px;padding:5px 9px;font-size:12px}
+.tbl-uninv td{height:32px;max-height:32px;padding:3px 8px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.tbl-uninv th{padding:6px 8px}
+.si-inline{font-size:10.5px;color:var(--muted);margin-left:6px;font-weight:400}
+.nowrap{white-space:nowrap}
+.rt-dest{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uninv-bar{padding:6px 10px;margin-bottom:6px}
+.uninv-sum{font-size:11.5px}
+.uninv-tools{margin-bottom:6px}
+.uninv-cust{font-size:11.5px}
+/* A: Grid 2 kolom */
+.uninv-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ug-card{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;box-shadow:var(--shadow)}
+.ug-card.row-picked{background:#FFF3E0;border-color:var(--orange)}
+.ug-pick{display:flex;align-items:center;gap:4px}
+.ug-pick input{width:16px;height:16px;accent-color:var(--orange)}
+.ug-body{flex:1;min-width:0}
+.ug-no{font-size:12.5px;font-weight:700;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ug-dest{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.ug-meta{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:2px}
+.ug-meta .money{color:var(--navy);font-weight:700}
+/* C: Ongkos & Rute ringkas */
+.rt-toolbar{margin-bottom:6px}.rt-toolbar2{margin-bottom:6px}
+.tbl-rute td{height:32px;max-height:32px;padding:4px 8px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;vertical-align:middle}
+.tbl-rute th{padding:6px 8px;font-size:11.5px}
+.tbl-rute .rt-dest{max-width:240px;font-weight:600;color:var(--text)}
+.tbl-rute .rt-asal{color:var(--muted);font-size:12px}
+.tbl-rute .r{text-align:right}
+.tbl-rute .money{font-weight:600;color:var(--navy)}
+.zona-tag{display:inline-block;font-size:10.5px;background:#E8EEF5;color:var(--navy);border-radius:10px;padding:1px 8px;font-weight:600}
+.rt-act{white-space:nowrap}
+.icon-btn{background:none;border:none;cursor:pointer;font-size:14px;padding:2px 4px;line-height:1;vertical-align:middle}
+.icon-btn:hover{transform:scale(1.15)}
+.icon-del{opacity:.75}
+/* D: Dashboard gaya aplikasi mobile */
+.dash2{background:var(--bg);padding:4px 2px 20px;display:flex;flex-direction:column;gap:12px}
+.d2-head{display:flex;align-items:center;gap:12px;background:#fff;border-radius:16px;padding:12px 16px;box-shadow:var(--shadow)}
+.d2-logo{width:44px;height:44px;object-fit:contain;border-radius:10px;background:#fff}
+.d2-hid{flex:1;min-width:0}
+.d2-co{font-size:15px;font-weight:800;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d2-user{font-size:12px;color:var(--muted);margin-top:2px}
+.d2-date{font-size:11.5px;color:var(--muted);text-align:right}
+.d2-main{display:flex;align-items:center;gap:16px;background:linear-gradient(120deg,#1E3A5F,#2a4d7a);color:#fff;border:none;border-radius:18px;padding:18px 20px;cursor:pointer;text-align:left;box-shadow:0 6px 20px rgba(30,58,95,.25);font-family:inherit;width:100%}
+.d2-main:hover{filter:brightness(1.06)}
+.d2-main-l{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.d2-lbl{font-size:12px;opacity:.85;font-weight:600}
+.d2-big{font-size:30px;font-weight:800;line-height:1.1}
+.d2-sub{font-size:11.5px;opacity:.9}
+.d2-donut-svg{width:92px;height:92px;flex:none}
+.d2-donut-pct{font-size:17px;font-weight:800;fill:#fff}
+.d2-donut-lbl{font-size:8px;fill:#cdd9ea}
+.d2-grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.d2-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.d2-card{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;cursor:pointer;font-family:inherit;text-align:left;box-shadow:var(--shadow);transition:transform .15s}
+.d2-card:hover{transform:translateY(-2px)}
+.d2-ico{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:6px}
+.d2-num{font-size:26px;font-weight:800;color:var(--navy);line-height:1}
+.d2-card .d2-lbl{font-size:12.5px;font-weight:700;color:var(--text);opacity:1}
+.d2-cap{font-size:10.5px;color:var(--muted)}
+.d2-blue .d2-ico{background:#E8EEF5}.d2-green .d2-ico{background:#E6F4EA}.d2-orange .d2-ico{background:#FFF3E0}.d2-purple .d2-ico{background:#EFEAF7}
+.d2-fin{display:flex;flex-direction:column;align-items:flex-start;gap:3px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px;cursor:pointer;font-family:inherit;text-align:left;box-shadow:var(--shadow);transition:transform .15s}
+.d2-fin:hover{transform:translateY(-2px)}
+.d2-fin-lbl{font-size:12.5px;font-weight:700;color:var(--text)}
+.d2-fin-val{font-size:22px;font-weight:800;color:var(--navy)}
+.d2-orange .d2-fin-val{color:var(--orange)}.d2-green .d2-fin-val{color:#1E7D32}.d2-purple .d2-fin-val{color:#6b4fa0}
+.d2-chart{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+.d2-chart-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.d2-chart-title{font-size:13px;font-weight:700;color:var(--navy)}
+.d2-chart-svg{width:100%;height:auto;display:block}
+.d2-bar-lbl{font-size:9px;fill:var(--muted)}
+.d2-alert{display:flex;align-items:center;gap:12px;background:#FFF3E0;border:1px solid var(--orange);border-radius:14px;padding:12px 14px}
+@media(max-width:900px){
+  .d2-grid4{grid-template-columns:repeat(2,1fr)}
+  .d2-big{font-size:24px}
+  .d2-date{display:none}
+  .uninv-grid{grid-template-columns:1fr}
+  .rt-dest{max-width:150px}
+}
+@media(max-width:520px){
+  .d2-grid2{grid-template-columns:1fr}
+  .d2-donut-svg{width:74px;height:74px}
+}
+/* v56b: tinggi baris ringkas (spesifisitas ID) */
+#view .tbl-uninv td{height:32px;line-height:1.2;padding:3px 8px}
+#view .tbl-uninv th{padding:6px 8px}
+#view .tbl-rute td{height:32px;line-height:1.2;padding:4px 8px}
+#view .tbl-rute th{padding:6px 8px}
+.tbl-uninv .gf-pick input,.tbl-uninv .gf-pick .pick-num{vertical-align:middle}
+/* v56c: checkbox ringkas tanpa min-height global */
+#view .tbl-uninv input[type="checkbox"],.ug-card input[type="checkbox"]{min-height:0;width:16px;height:16px;padding:0;margin:0;vertical-align:middle}
+#view .tbl-uninv .btn-sm{padding:2px 8px;font-size:11.5px}
