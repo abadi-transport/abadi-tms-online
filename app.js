@@ -419,8 +419,8 @@
     const sjBln = sjOk.filter(s => new Date(s.date).getFullYear() === y && new Date(s.date).getMonth() === m);
     const sjThn = sjOk.filter(s => new Date(s.date).getFullYear() === y);
     const omzetBln = sjVal(sjBln), omzetThn = sjVal(sjThn);
-    /* Pengiriman yang belum masuk invoice mana pun (belum tertagih) */
-    const uninv = sjOk.filter(s => !sjInvoices(s.id).length);
+    /* Pengiriman yang belum masuk invoice mana pun (belum tertagih) — pakai deteksi robust sjIsInvoiced (konsisten dgn tab Belum Ditagih) */
+    const uninv = sjOk.filter(s => s.status === 'selesai' && !sjIsInvoiced(s));
     const uninvVal = sjVal(uninv);
     const piutang = inv.filter(i => i.status !== 'lunas').reduce((a, b) => a + b.amount, 0);
     const biayaBln = sum(exp, e => new Date(e.date).getFullYear() === y && new Date(e.date).getMonth() === m);
@@ -437,6 +437,13 @@
     const firstName = esc((USER.name || 'Pengguna').split(' ')[0]);
     const totalKirim = sjOk.length;
     const terkirim = S.sj.filter(s => s.status === 'selesai').length;
+    /* Pecah status sesuai data asli SJ (total tetap = totalKirim, Terkirim tetap 57).
+       'Dalam Perjalanan' lama menyesatkan: belum terkirim ≠ sedang jalan. */
+    const sjBucket = (s) => { const st = s.status; if (st === 'selesai') return 'terkirim'; if (st === 'tiba' || st === 'bongkar') return 'tiba'; if (st === 'jalan') return 'jalan'; if (st === 'diproses' || st === 'muat' || st === 'diterima') return 'ditugaskan'; return 'menunggu'; };
+    const buckets = { menunggu: [], ditugaskan: [], jalan: [], tiba: [], terkirim: [] };
+    sjOk.forEach(s => buckets[sjBucket(s)].push(s));
+    const statusDefs = [['menunggu', 'Menunggu', 'belum ditugaskan'], ['ditugaskan', 'Ditugaskan', 'menunggu driver'], ['jalan', 'Dalam Perjalanan', 'sedang dikirim'], ['tiba', 'Sampai Tujuan', 'tiba / bongkar'], ['terkirim', 'Terkirim', 'selesai']];
+    const statusStrip = `<div class="status-strip rise" style="animation-delay:.3s">${statusDefs.map(([k, l, sub]) => `<button class="status-card sc-${k}" data-status="${k}"><span class="sc-lbl">${l}</span><span class="sc-val" data-cu="${buckets[k].length}">${buckets[k].length}</span><span class="sc-sub">${sub}</span></button>`).join('')}</div>`;
     /* Aksi cepat ala aplikasi */
     const quick = isDriver()
       ? [['myjobs', '🧑‍✈️', 'Tugas Saya'], ['sj', '🚚', 'Surat Jalan'], ['tracking', '📍', 'Lacak Armada'], ['orders', '📦', 'Pesanan']]
@@ -460,23 +467,23 @@
       </div>`).join('') || '<div class="empty">Belum ada pengiriman.</div>'}</div></div>`;
     let kpis = '';
     if (isAdmin() || isOwner()) {
-      kpis = `<div class="grid g4" style="margin-top:14px">
+      kpis = statusStrip + `<div class="grid g4" style="margin-top:10px">
         ${kpiCard('Total Pengiriman', totalKirim, now.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) + ' · ' + sjBln.length + ' bulan ini', '', totalKirim)}
-        ${kpiCard('Dalam Perjalanan', activeSj, 'pengiriman aktif', 'color:var(--orange)', activeSj)}
         ${kpiCard('Terkirim', terkirim, 'selesai / terkirim', '', terkirim)}
         ${kpiCard('Omzet Bulan Berjalan', rp(omzetBln), sjBln.length + ' pengiriman', '', omzetBln, 'Rp ')}
-      </div>
-      <div class="grid g4" style="margin-top:14px">
         ${kpiCard('Omzet Tahun Berjalan', rp(omzetThn), 'Tahun ' + y + ' · ' + sjThn.length + ' pengiriman', '', omzetThn, 'Rp ')}
+      </div>
+      <div class="grid g4" style="margin-top:10px">
         ${kpiCard('Invoice', inv.length, inv.filter(i => i.status !== 'lunas').length + ' belum lunas', '', inv.length)}
         ${kpiCard('Laba Bulan Ini', rp(omzetBln - biayaBln), 'Biaya: ' + rp(biayaBln), '', omzetBln - biayaBln, 'Rp ')}
         ${kpiCard('Piutang Belum Lunas', rp(piutang), inv.filter(i => i.status !== 'lunas').length + ' faktur', 'color:var(--orange)', piutang, 'Rp ')}
+        <div class="kpi rise kpi-click" data-gouninv="1" style="animation-delay:.72s"><div class="lbl">Belum Ditagih</div><div class="val" style="color:var(--orange)" data-cu="${uninv.length}">${uninv.length}</div><div class="sub">${rp(uninvVal)} · klik untuk tagih →</div></div>
       </div>`;
     } else if (isStaff()) {
-      kpis = `<div class="grid g4" style="margin-top:14px">
+      kpis = statusStrip + `<div class="grid g4" style="margin-top:10px">
         ${kpiCard('Pesanan Baru Hari Ini', baruHariIni, now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }), '', baruHariIni)}
         ${kpiCard('Menunggu Driver', tungguDriver, 'belum ditugaskan', 'color:var(--orange)', tungguDriver)}
-        ${kpiCard('Dalam Perjalanan', activeSj, 'pengiriman aktif', '', activeSj)}
+        ${kpiCard('Total Pengiriman', totalKirim, 'semua pengiriman', '', totalKirim)}
         ${kpiCard('Selesai Hari Ini', selesaiHariIni, 'terkirim hari ini', '', selesaiHariIni)}
       </div>`;
     } else {
@@ -500,6 +507,19 @@
     const j = $('#dashGoJobs'); if (j) j.onclick = () => go('myjobs');
     $$('#view [data-go]').forEach(x => x.onclick = () => go(x.dataset.go));
     $$('#view [data-view]').forEach(b => b.onclick = () => sjDetail(b.dataset.view));
+    const gu = $('#view [data-gouninv]'); if (gu) gu.onclick = () => { TBL.invoices.f = 'uninv'; TBL.invoices.page = 1; go('invoices'); };
+    /* Kartu status diklik → daftar pengiriman dengan status itu (toko, tanggal, driver, No SJ/SI) */
+    $$('#view [data-status]').forEach(c => c.onclick = () => {
+      const k = c.dataset.status;
+      const sjOk2 = S.sj.filter(s => s.status !== 'batal');
+      const bk = (s) => { const st = s.status; if (st === 'selesai') return 'terkirim'; if (st === 'tiba' || st === 'bongkar') return 'tiba'; if (st === 'jalan') return 'jalan'; if (st === 'diproses' || st === 'muat' || st === 'diterima') return 'ditugaskan'; return 'menunggu'; };
+      const list = sjOk2.filter(s => bk(s) === k);
+      const lbl = { menunggu: 'Menunggu', ditugaskan: 'Ditugaskan', jalan: 'Dalam Perjalanan', tiba: 'Sampai Tujuan', terkirim: 'Terkirim' }[k];
+      modal('Pengiriman — ' + lbl + ' (' + list.length + ')', `<div class="tbl-wrap gf-wrap gf-scroll-all"><table class="gf-table"><thead><tr><th>No SJ / SI</th><th>Toko Tujuan</th><th>Tanggal</th><th>Driver</th><th>Status</th></tr></thead>
+        <tbody>${list.slice().reverse().map(s => `<tr><td>${linkBtn('data-view', s.id, s.no)}<span class="sub-info">SI ${esc(sjSI(s) || '-')}</span></td><td>${esc(s.dest || '-')}</td><td>${fmtDate(s.date)}</td><td>${esc(find('users', s.driverId)?.name || s.driverName || '-')}${s.plate ? `<span class="sub-info">${esc(s.plate)}</span>` : ''}</td><td>${badge(STATUS.sj, s.status)}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Tidak ada pengiriman dengan status ini</div></td></tr>'}</tbody></table></div>`, () => {
+        $$('#modalBody [data-view]').forEach(b => b.onclick = () => { closeModal(); sjDetail(b.dataset.view); });
+      });
+    });
     countUps();
   };
   /* Count-up angka KPI 0 → nilai asli, 600ms (tampilan saja, data tidak berubah) */
@@ -512,18 +532,25 @@
     });
   }
 
-  /* ===================== TABEL RINGKAS ala GarudaFood (tampilan saja — data beku) ===================== */
-  const PAGE_PER = 10;
-  const TBL = { orders: { page: 1, q: '', tab: 'aktif' }, dispatch: { page: 1, q: '', tab: 'aktif' }, sj: { page: 1, q: '', f: 'semua' }, invoices: { page: 1, q: '', f: 'semua' } };
+  /* ===================== TABEL RINGKAS (mode ringkas global v55 — data beku) =====================
+     Pagination: default tampil SEMUA dalam satu daftar scroll (data <100 baris),
+     atau pilihan 25/50/100 per halaman. per=0 berarti Semua. */
+  const PAGE_PER = 25;
+  const TBL = { orders: { page: 1, q: '', tab: 'aktif', per: 0 }, dispatch: { page: 1, q: '', tab: 'aktif', per: 0 }, sj: { page: 1, q: '', f: 'semua', per: 0 }, invoices: { page: 1, q: '', f: 'semua', per: 0, sort: 'terbaru' } };
+  const perOf = (kind, total) => { const p = TBL[kind].per; return (!p || p === 0) ? total : p; };
   function gfPager(kind, total) {
-    const pages = Math.max(1, Math.ceil(total / PAGE_PER));
-    const st = TBL[kind]; if (st.page > pages) st.page = pages;
-    const from = total ? (st.page - 1) * PAGE_PER + 1 : 0, to = Math.min(total, st.page * PAGE_PER);
+    const st = TBL[kind]; const per = perOf(kind, total);
+    const pages = Math.max(1, Math.ceil(total / per));
+    if (st.page > pages) st.page = pages;
+    const from = total ? (st.page - 1) * per + 1 : 0, to = Math.min(total, st.page * per);
+    const opts = [[0, 'Semua'], [25, '25'], [50, '50'], [100, '100']];
+    const sel = `<div class="pg-per"><span>Tampil:</span>${opts.map(([v, l]) => `<button class="pg-per-btn ${(st.per || 0) === v ? 'on' : ''}" data-per="${v}">${l}</button>`).join('')}</div>`;
     let nums = '';
-    for (let i = 1; i <= pages; i++) nums += `<button class="pg-num ${i === st.page ? 'pg-on' : ''}" data-pg="${i}">${i}</button>`;
-    return `<div class="gf-pager"><div class="pg-nums">${nums}</div><div class="pg-info">Menampilkan ${from}-${to} dari ${total} data</div></div>`;
+    if (per < total) for (let i = 1; i <= pages; i++) nums += `<button class="pg-num ${i === st.page ? 'pg-on' : ''}" data-pg="${i}">${i}</button>`;
+    const info = per >= total ? `Menampilkan semua ${total} data` : `Menampilkan ${from}-${to} dari ${total} data`;
+    return `<div class="gf-pager">${sel}${nums ? `<div class="pg-nums">${nums}</div>` : ''}<div class="pg-info">${info}</div></div>`;
   }
-  const pageSlice = (kind, rows) => { const st = TBL[kind]; const pages = Math.max(1, Math.ceil(rows.length / PAGE_PER)); if (st.page > pages) st.page = pages; return rows.slice((st.page - 1) * PAGE_PER, st.page * PAGE_PER); };
+  const pageSlice = (kind, rows) => { const st = TBL[kind]; const per = perOf(kind, rows.length); const pages = Math.max(1, Math.ceil(rows.length / per)); if (st.page > pages) st.page = pages; return rows.slice((st.page - 1) * per, st.page * per); };
   const gfChips = (kind, opts) => `<div class="chip-row" style="margin:0">${opts.map(([f, l]) => `<button class="chip ${TBL[kind].f === f ? 'active' : ''}" data-tf="${f}">${l}</button>`).join('')}</div>`;
   const gfTabs = (kind, opts) => `<div class="gf-tabs">${opts.map(([t, l]) => `<button class="gf-tab ${TBL[kind].tab === t ? 'on' : ''}" data-tab="${t}">${l}</button>`).join('')}</div>`;
   const gfSearch = (kind, ph) => `<input id="tblSearch" class="search" placeholder="${ph}" value="${esc(TBL[kind].q)}">`;
@@ -544,6 +571,7 @@
   function bindTbl(kind) {
     const w = $('#tblWrap'); if (!w) return;
     $$('[data-pg]', w).forEach(b => b.onclick = () => { TBL[kind].page = Number(b.dataset.pg); refreshTbl(kind); });
+    $$('[data-per]', w).forEach(b => b.onclick = () => { TBL[kind].per = Number(b.dataset.per); TBL[kind].page = 1; refreshTbl(kind); });
     $$('[data-act]', w).forEach(b => b.onclick = () => { const [k, id] = b.dataset.act.split(':'); openActionsFor(k, id); });
     $$('[data-odetail]', w).forEach(b => b.onclick = () => ordDetail(b.dataset.odetail));
     $$('[data-idetail]', w).forEach(b => b.onclick = () => invDetail(b.dataset.idetail));
@@ -621,7 +649,7 @@
   function ordersTableHtml() {
     const rows = ordersFiltered(), slice = pageSlice('orders', rows);
     const showOngkos = !isDriver();
-    const base = (TBL.orders.page - 1) * PAGE_PER;
+    const base = (TBL.orders.page - 1) * perOf('orders', rows.length);
     const emptyMsg = TBL.orders.tab === 'aktif' ? 'Tidak ada pesanan aktif. Semua sudah terkirim dan pindah ke Surat Jalan & Invoice.' : 'Tidak ada data cocok';
     const tr = slice.map((o, i) => { const ong = ordOngkir(o);
       return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-odetail', o.id, o.si || o.ref || '-')}</td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td><td>${esc(o.dest || '-')}</td>${showOngkos ? `<td class="money">${ong ? rp(ong) : '<span class="muted">-</span>'}</td>` : ''}<td>${badge(STATUS.order, o.status)}</td><td>${isDriver() ? '' : actBtn('orders', o.id)}</td></tr>`; }).join('');
@@ -823,7 +851,7 @@
   }
   function dispatchTableHtml() {
     const rows = dispatchFiltered(), slice = pageSlice('dispatch', rows);
-    const base = (TBL.dispatch.page - 1) * PAGE_PER;
+    const base = (TBL.dispatch.page - 1) * perOf('dispatch', rows.length);
     const emptyMsg = TBL.dispatch.tab === 'aktif' ? 'Tidak ada penugasan aktif. Semua sudah selesai dan pindah ke Surat Jalan & Invoice.' : 'Tidak ada data cocok';
     const tr = slice.map((d, i) => { const o = find('orders', d.orderId); const s = S.sj.find(x => x.dispatchId === d.id || (o && x.orderId === o.id));
       const drv = find('users', d.driverId)?.name || d.driverName || '-';
@@ -995,9 +1023,9 @@
   function sjTableHtml() {
     const rows = sjFiltered(), slice = pageSlice('sj', rows);
     const showOngkos = !isDriver();
-    const base = (TBL.sj.page - 1) * PAGE_PER;
+    const base = (TBL.sj.page - 1) * perOf('sj', rows.length);
     const tr = slice.map((s, i) => { const drv = find('users', s.driverId)?.name || s.driverName || '-';
-      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-view', s.id, s.no)}</td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td><td>${esc(s.dest || '-')}</td><td>${drv === '-' ? '<span class="muted">-</span>' : esc(drv)}</td>${showOngkos ? `<td class="money">${rp(Number(s.ongkos) || 0)}</td>` : ''}<td>${badge(STATUS.sj, s.status)}</td><td>${actBtn('sj', s.id)}</td></tr>`; }).join('');
+      return `<tr class="rise" style="animation-delay:${i * 30}ms">${noCell(base + i + 1)}<td>${linkBtn('data-view', s.id, s.no)}<span class="sub-info">SI ${esc(sjSI(s) || '-')}</span></td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td><td>${esc(s.dest || '-')}</td><td>${drv === '-' ? '<span class="muted">-</span>' : esc(drv)}${s.plate ? `<span class="sub-info">${esc(s.plate)}</span>` : ''}</td>${showOngkos ? `<td class="money">${rp(Number(s.ongkos) || 0)}</td>` : ''}<td>${badge(STATUS.sj, s.status)}</td><td>${actBtn('sj', s.id)}</td></tr>`; }).join('');
     const mc = slice.map((s, i) => { const drv = find('users', s.driverId)?.name || s.driverName || '-';
       return mCard(base + i + 1, badge(STATUS.sj, s.status), `<strong>${esc(s.dest || '-')}</strong>${showOngkos ? ' · ' + rp(Number(s.ongkos) || 0) : ''}`, `${fmtDate(s.date)} · ${esc(drv)}`, actBtn('sj', s.id)); }).join('');
     return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No SJ</th><th>Tanggal</th><th>Pelanggan</th><th>Tujuan</th><th>Driver</th>${showOngkos ? '<th>Ongkir</th>' : ''}<th>Status</th><th>Aksi</th></tr></thead>
@@ -1670,28 +1698,46 @@
   }
   const payBadge = (i) => i.status === 'lunas' ? '<span class="badge b-lunas">✓ Lunas</span>' : '<span class="badge b-belum">Belum Lunas</span>';
   function invoicesTableHtml() {
-    const rows = invoicesFiltered(), slice = pageSlice('invoices', rows);
-    const base = (TBL.invoices.page - 1) * PAGE_PER;
+    const rows = invoicesFiltered();
     const isUninv = TBL.invoices.f === 'uninv';
     if (isUninv) UNINV_SEL = UNINV_SEL.filter(id => { const s = find('sj', id); return s && s.status === 'selesai' && !sjIsInvoiced(s); });
-    const pickCell = (s) => `<td class="gf-pick"><input type="checkbox" class="uninv-pick" value="${s.id}" ${UNINV_SEL.includes(s.id) ? 'checked' : ''} title="Pilih untuk invoice gabungan (maks 5)"></td>`;
+    /* Belum Ditagih: tampil SEMUA sekaligus (tanpa pagination), sortir, kolom pelanggan kondisional */
+    let list, base = 0;
+    if (isUninv) {
+      const sort = TBL.invoices.sort || 'terbaru';
+      list = rows.slice().sort((a, b) => {
+        const sa = a.s, sb = b.s;
+        if (sort === 'tertua') return String(sa.date).localeCompare(String(sb.date)) || String(sa.no).localeCompare(String(sb.no));
+        if (sort === 'ongkos') return (Number(sb.ongkos) || 0) - (Number(sa.ongkos) || 0);
+        return String(sb.date).localeCompare(String(sa.date)) || String(sb.no).localeCompare(String(sa.no));
+      });
+    } else { list = pageSlice('invoices', rows); base = (TBL.invoices.page - 1) * perOf('invoices', rows.length); }
+    const custIds = isUninv ? [...new Set(list.map(r => sjCustId(r.s)))] : [];
+    const uniformCust = isUninv && custIds.length <= 1;
+    const showCust = !isUninv || !uniformCust;
+    const custOnce = uniformCust && custIds[0] ? custName(custIds[0]) : '';
+    const pickCell = (s) => { const idx = UNINV_SEL.indexOf(s.id); return `<td class="gf-pick">${idx >= 0 ? `<span class="pick-num">${idx + 1}</span>` : ''}<input type="checkbox" class="uninv-pick" value="${s.id}" ${idx >= 0 ? 'checked' : ''} title="Pilih untuk invoice gabungan (maks 5)"></td>`; };
     const custCell = (s) => { const n = sjCustName(s); return n ? esc(n) : '<span class="muted">(kosong di data)</span>'; };
-    const tr = slice.map((r, i) => {
-      if (r.uninv) { const s = r.s;
-        return `<tr class="rise" style="animation-delay:${i * 50}ms">${pickCell(s)}${noCell(base + i + 1)}<td><span class="muted">-</span></td><td>${fmtDate(s.date)}</td><td>${custCell(s)}</td><td>${linkBtn('data-view', s.id, s.no)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><span class="badge b-wait">Belum Ditagih</span></td><td>${actBtn('uninv', s.id)}</td></tr>`; }
+    const sjCell = (s) => `${linkBtn('data-view', s.id, s.no)}<span class="sub-info">SI ${esc(sjSI(s) || '-')}</span>`;
+    const tr = list.map((r, i) => {
+      if (r.uninv) { const s = r.s; const picked = UNINV_SEL.includes(s.id);
+        return `<tr class="rise ${picked ? 'row-picked' : ''}" style="animation-delay:${i * 30}ms">${pickCell(s)}${noCell(i + 1)}<td>${sjCell(s)}</td><td>${fmtDate(s.date)}</td><td>${esc(s.dest || '-')}</td>${showCust ? `<td>${custCell(s)}</td>` : ''}<td class="money">${rp(Number(s.ongkos) || 0)}</td><td>${actBtn('uninv', s.id)}</td></tr>`; }
       const i2 = r.i; const sjs = (i2.sjIds || []).map(x => find('sj', x)).filter(Boolean);
       const sjLabel = sjs.length ? sjs[0].no + (sjs.length > 1 ? ' +' + (sjs.length - 1) : '') : (i2.ref || '-');
-      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-idetail', i2.id, i2.no)}</td><td>${fmtDate(i2.date)}</td><td>${esc(custName(i2.customerId))}</td><td>${esc(sjLabel)}</td><td class="money">${rp(i2.total || i2.amount)}</td><td>${payBadge(i2)}</td><td>${actBtn('invoices', i2.id)}</td></tr>`;
+      return `<tr class="rise" style="animation-delay:${i * 30}ms">${noCell(base + i + 1)}<td>${linkBtn('data-idetail', i2.id, i2.no)}</td><td>${fmtDate(i2.date)}</td><td>${esc(custName(i2.customerId))}</td><td>${esc(sjLabel)}</td><td class="money">${rp(i2.total || i2.amount)}</td><td>${payBadge(i2)}</td><td>${actBtn('invoices', i2.id)}</td></tr>`;
     }).join('');
-    const mc = slice.map((r, i) => {
-      if (r.uninv) { const s = r.s; return mCard(base + i + 1, `<label class="m-pick"><input type="checkbox" class="uninv-pick" value="${s.id}" ${UNINV_SEL.includes(s.id) ? 'checked' : ''}></label><span class="badge b-wait">Belum Ditagih</span>`, `<strong>${esc(s.dest || '-')}</strong> · ${rp(Number(s.ongkos) || 0)}`, `${fmtDate(s.date)} · ${esc(s.no)} · ${custCell(s)}`, actBtn('uninv', s.id)); }
+    const mc = list.map((r, i) => {
+      if (r.uninv) { const s = r.s; const idx = UNINV_SEL.indexOf(s.id); return mCard(i + 1, `<label class="m-pick">${idx >= 0 ? `<span class="pick-num">${idx + 1}</span>` : ''}<input type="checkbox" class="uninv-pick" value="${s.id}" ${idx >= 0 ? 'checked' : ''}></label><span class="badge b-wait">Belum Ditagih</span>`, `<strong>${esc(s.dest || '-')}</strong> · ${rp(Number(s.ongkos) || 0)}`, `${fmtDate(s.date)} · ${esc(s.no)} · SI ${esc(sjSI(s) || '-')}${showCust ? ' · ' + custCell(s) : ''}`, actBtn('uninv', s.id)); }
       const i2 = r.i; return mCard(base + i + 1, payBadge(i2), `<strong>${esc(i2.no)}</strong> · ${rp(i2.total || i2.amount)}`, `${fmtDate(i2.date)} · ${esc(custName(i2.customerId))}`, actBtn('invoices', i2.id));
     }).join('');
-    const cols = isUninv ? 9 : 8;
-    const head = isUninv ? '<th>Pilih</th><th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Ongkos</th><th>Status</th><th>Aksi</th>' : '<th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Tagihan</th><th>Status Bayar</th><th>Aksi</th>';
-    return `${isUninv ? uninvSelBar() : ''}<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr>${head}</tr></thead>
+    const cols = isUninv ? (showCust ? 8 : 7) : 8;
+    const head = isUninv
+      ? `<th>Pilih</th><th>No</th><th>No SJ / SI</th><th>Tanggal</th><th>Toko Tujuan</th>${showCust ? '<th>Pelanggan</th>' : ''}<th>Ongkos</th><th>Aksi</th>`
+      : '<th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Tagihan</th><th>Status Bayar</th><th>Aksi</th>';
+    const sortBar = isUninv ? `<div class="uninv-tools"><div class="chip-row" style="margin:0">${[['terbaru', 'Terbaru'], ['tertua', 'Tertua'], ['ongkos', 'Ongkos terbesar']].map(([v, l]) => `<button class="chip ${(TBL.invoices.sort || 'terbaru') === v ? 'active' : ''}" data-sort="${v}">${l}</button>`).join('')}</div>${uniformCust && custOnce ? `<div class="uninv-cust">Customer: <strong>${esc(custOnce)}</strong> <span class="muted">(sama untuk semua SJ — kolom disembunyikan)</span></div>` : ''}</div>` : '';
+    return `${isUninv ? uninvSelBar() + sortBar : ''}<div class="tbl-wrap gf-wrap ${isUninv ? 'gf-scroll-all' : ''}"><table class="gf-table"><thead><tr>${head}</tr></thead>
       <tbody>${tr || `<tr><td colspan="${cols}"><div class="empty">Tidak ada data cocok</div></td></tr>`}</tbody></table>
-      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('invoices', rows.length)}`;
+      <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${isUninv ? `<div class="gf-pager"><div class="pg-info">Menampilkan semua ${list.length} SJ belum ditagih</div></div>` : gfPager('invoices', rows.length)}`;
   }
   /* Ringkasan pilihan invoice gabungan di atas daftar Belum Ditagih */
   function uninvSelBar() {
@@ -1723,6 +1769,7 @@
   };
   function bindInvActions(root) {
     $$('[data-uninv]', root).forEach(b => b.onclick = () => { const s = find('sj', b.dataset.uninv); invoiceForm({ customerId: sjCustId(s), sjIds: [s.id], date: s.date }); });
+    $$('[data-sort]', root).forEach(b => b.onclick = () => { TBL.invoices.sort = b.dataset.sort; refreshTbl('invoices'); });
     /* Checkbox pilihan invoice gabungan (maks 5, customer sama) */
     $$('.uninv-pick', root).forEach(c => c.onchange = () => {
       const id = c.value;
@@ -2125,7 +2172,7 @@
     <p class="muted" style="margin-top:8px">Opname membandingkan catatan sistem dengan hitungan fisik. Centang "sesuaikan" saat menyimpan agar stok/saldo kas mengikuti fisik (tercatat sebagai penyesuaian opname).</p>
     <div class="card" style="margin-top:14px"><div class="section-title">Log Status &amp; Buka Kunci (Audit)</div>
     <div class="tbl-wrap"><table><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>No PO / SI</th><th>Keterangan / Alasan</th></tr></thead>
-    <tbody>${(S.statusLog || []).slice().reverse().map(l => `<tr><td>${new Date(l.ts).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(l.user)}</td><td>${l.action === 'buka-kunci' ? '<span class="badge b-wait">🔓 Buka Kunci</span>' : l.action === 'repair-status' ? '<span class="badge b-prog">Perbaikan Data</span>' : '<span class="badge b-prog">Ubah Status</span>'}</td><td><strong>${esc(l.ref)}</strong></td><td>${esc(l.reason)}</td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Belum ada log status</div></td></tr>'}</tbody></table></div>
+    <tbody>${(S.statusLog || []).slice().reverse().map(l => `<tr><td>${new Date(l.ts).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(l.user)}</td><td>${l.action === 'buka-kunci' ? '<span class="badge b-wait">🔓 Buka Kunci</span>' : l.action === 'repair-status' ? '<span class="badge b-prog">Perbaikan Data</span>' : l.action === 'fix-rekonsiliasi' ? '<span class="badge b-prog">Rekonsiliasi</span>' : '<span class="badge b-prog">Ubah Status</span>'}</td><td><strong>${esc(l.ref)}</strong></td><td><div class="clamp2">${esc(l.reason)}</div><button class="btn btn-sm btn-ghost reason-more" data-reason="${esc(l.reason)}">lihat selengkapnya</button></td></tr>`).join('') || '<tr><td colspan="5"><div class="empty">Belum ada log status</div></td></tr>'}</tbody></table></div>
     <p class="muted" style="margin-top:8px">Pesanan Selesai / Terkirim dikunci. Perubahan status mundur hanya bisa lewat Buka Kunci oleh Admin Utama dengan alasan — semuanya tercatat di sini.</p></div>`;
   };
   VIEWS.audit_bind = () => {
@@ -2133,6 +2180,7 @@
     $('#opKas').onclick = () => auditForm('kas');
     $$('#view [data-opview]').forEach(b => b.onclick = () => auditDetail(b.dataset.opview));
     $$('#view [data-opdel]').forEach(b => b.onclick = () => { if (confirm('Hapus catatan opname? (penyesuaian yang sudah dibuat tidak dibatalkan)')) { S.audits = S.audits.filter(a => a.id !== b.dataset.opdel); save(); go('audit'); } });
+    $$('#view [data-reason]').forEach(b => b.onclick = () => modal('Keterangan / Alasan Lengkap', `<p style="white-space:pre-wrap;font-size:13.5px;line-height:1.6">${esc(b.dataset.reason)}</p>`));
   };
   function auditForm(type) {
     const items = type === 'stok' ? S.stock.map(s => ({ refId: s.id, name: s.name, system: s.qty })) : S.cashAccounts.map(a => ({ refId: a.id, name: a.name, system: cashSaldo(a) }));
@@ -2590,8 +2638,8 @@
         <div class="field"><label>Website</label><input id="c_web" value="${esc(S.company.website)}"></div></div>
         <button class="btn btn-navy btn-sm" id="saveCo">Simpan Perusahaan</button></div>
       ${isAdmin() ? `<div class="card"><div class="section-title">Pengguna &amp; Hak Akses</div>
-        ${S.users.map(u => `<div class="list-item"><div><strong>${esc(u.name)}</strong> <span class="badge ${u.role === 'admin' || u.role === 'owner' ? 'b-prog' : u.role === 'staff' ? 'b-wait' : 'b-done'}">${roleLabel(u.role)}</span>${u.active === false ? ' <span class="badge b-cancel">NONAKTIF</span>' : ''}${u.role === 'staff' ? `<br><span class="muted">${(u.perms || []).length} modul diizinkan</span>` : ''}${u.role === 'driver' ? `<br><span class="muted">HP: ${esc(u.phone || '-')} · Plat: ${esc(vehPlate(u.vehicleId) || '-')}</span>` : ''}</div>
-          <div class="row-actions">${u.role === 'driver' ? `<button class="btn btn-sm" data-dedit="${u.id}">Edit Data</button>` : ''}${u.role === 'staff' ? `<span class="badge b-wait">Akses Operasional</span>` : ''}${u.id !== USER.id && u.role !== 'admin' ? `<button class="btn btn-sm ${u.active === false ? 'btn-navy' : 'btn-orange'}" data-utoggle="${u.id}">${u.active === false ? '✅ Aktifkan' : '⛔ Nonaktifkan'}</button><button class="btn btn-sm btn-danger" data-udel="${u.id}">Hapus</button>` : ''}</div></div>`).join('')}
+        <div class="tbl-wrap gf-wrap gf-scroll-all"><table class="gf-table users-table"><thead><tr><th>Nama</th><th>Peran</th><th>HP</th><th>Plat</th><th>Aksi</th></tr></thead>
+        <tbody>${S.users.map(u => `<tr><td><strong>${esc(u.name)}</strong>${u.active === false ? ' <span class="badge b-cancel">NONAKTIF</span>' : ''}${u.role === 'staff' ? `<span class="sub-info">${(u.perms || []).length} modul diizinkan</span>` : ''}</td><td><span class="badge ${u.role === 'admin' || u.role === 'owner' ? 'b-prog' : u.role === 'staff' ? 'b-wait' : 'b-done'}">${roleLabel(u.role)}</span></td><td>${esc(u.phone || '-')}</td><td>${esc(vehPlate(u.vehicleId) || u.plate || '-')}</td><td><div class="row-actions">${u.role === 'driver' ? `<button class="btn btn-sm" data-dedit="${u.id}">Edit Data</button>` : ''}${u.role === 'staff' ? `<button class="btn btn-sm" data-perm="${u.id}">Izin</button>` : ''}${u.id !== USER.id && u.role !== 'admin' ? `<button class="btn btn-sm ${u.active === false ? 'btn-navy' : 'btn-orange'}" data-utoggle="${u.id}">${u.active === false ? '✅' : '⛔'}</button><button class="btn btn-sm btn-danger" data-udel="${u.id}">Hapus</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>
         <div class="grid g2" style="margin-top:10px"><input id="u_name" placeholder="Nama pengguna"><input id="u_pin" placeholder="PIN" maxlength="6"></div>
         <div class="field" style="margin-top:8px"><label>No. HP (khusus driver — otomatis tersinkron ke Surat Jalan)</label><input id="u_phone" placeholder="08xx-xxxx-xxxx"></div>
         <div class="field" style="margin-top:8px"><label>Peran baru</label><select id="u_role"><option value="staff">Admin Terbatas (Staff — operasional saja)</option><option value="admin">Admin Utama (Bos — akses penuh)</option><option value="owner">Owner (Pemilik — lihat semua, tanpa Pengaturan)</option><option value="driver">Driver</option></select></div>
