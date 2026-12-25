@@ -321,6 +321,21 @@
   const sjRef = (s) => s.ref || orderOfSJ(s)?.ref || '';
   /* No SI (Surat Instruksi) manual dari PO — otomatis terbawa ke SJ & invoice */
   const sjSI = (s) => { const o = orderOfSJ(s); return (o && (o.si || o.ref)) || s.si || s.ref || ''; };
+  /* Deteksi "sudah di-invoice" tahan data lama: tertaut sjIds, ATAU legacy sjId,
+     ATAU No SJ / No SI muncul di ref/desc invoice (invoice lama dibuat manual tanpa sjIds).
+     Dipakai Neraca (Piutang Belum Ditagih) & Tab Belum Ditagih agar keduanya konsisten. */
+  const sjIsInvoiced = (s) => {
+    if (!s) return false;
+    const no = String(s.no || '').toUpperCase();
+    const si = String(sjSI(s) || '').toUpperCase();
+    return S.invoices.some(i => {
+      if ((i.sjIds || []).includes(s.id) || i.sjId === s.id) return true;
+      const blob = String((i.ref || '') + ' ' + (i.desc || '')).toUpperCase();
+      if (no && blob.includes(no)) return true;
+      if (si && blob.split(/[^A-Z0-9]+/).includes(si)) return true;
+      return false;
+    });
+  };
   /* Sinkron otomatis SJ -> invoice belum lunas yang menagih SJ ini */
   function syncInvoiceFromSJ(sjId) {
     let n = 0;
@@ -1556,7 +1571,7 @@
   const invStatus = { belum: ['Draf', 'b-wait'], terkirim: ['Ditagih', 'b-prog'], lunas: ['Lunas', 'b-lunas'] };
   /* Belum Ditagih: HANYA SJ berstatus Terkirim (selesai) yang belum punya invoice.
      SJ sudah di-invoice & yang masih Dalam Perjalanan TIDAK tampil di sini. */
-  const invUninv = () => S.sj.filter(s => s.status === 'selesai' && !sjInvoices(s.id).length);
+  const invUninv = () => S.sj.filter(s => s.status === 'selesai' && !sjIsInvoiced(s));
   const invMatch = (i, q) => !q || norm(i.no).includes(q) || norm(i.ref).includes(q) || norm(custName(i.customerId)).includes(q) || (i.sjIds || []).some(sid => { const s = find('sj', sid); return s && (norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q)); });
   function invoicesFiltered() {
     const st = TBL.invoices, q = norm(st.q);
@@ -2093,8 +2108,10 @@
   function neraca() {
     /* Piutang Usaha = tagihan belum lunas bersih setelah PPh 23 yang dipungut (porsi PPh jadi aset Uang Muka) */
     const piutang = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + ((b.total || b.amount) - (b.pph23Amt || 0)), 0);
-    /* Piutang Belum Ditagih: sudah TERKIRIM tapi belum di-invoice (Dalam Perjalanan tidak termasuk) */
-    const piutangBelum = S.sj.filter(s => s.status === 'selesai' && !sjInvoices(s.id).length).reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
+    /* Piutang Belum Ditagih = total ongkos TERKIRIM − yang sudah di-invoice.
+       SJ yang sudah punya invoice (tertaut sjIds ATAU No SJ/SI di ref invoice) dikeluarkan.
+       Dalam Perjalanan tidak termasuk. */
+    const piutangBelum = S.sj.filter(s => s.status === 'selesai' && !sjIsInvoiced(s)).reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
     const persediaan = S.stock.reduce((a, b) => a + b.qty * b.price, 0);
     /* Uang Muka PPh 23 = PPh yang dipungut dari SEMUA invoice yang sudah diterbitkan */
     const pphMuka = S.invoices.reduce((a, b) => a + (b.pph23Amt || 0), 0);
