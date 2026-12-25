@@ -8,7 +8,7 @@
   const fmtDate = (d) => d ? new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
   const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
   const num = (n) => (Number(n) || 0).toLocaleString('id-ID');
-  const terbilang = (n) => { n = Math.round(Math.abs(Number(n) || 0)); if (n === 0) return 'nol'; const w = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sepuluh', 'sebelas']; const s = (x) => { if (x < 12) return w[x]; if (x < 20) return s(x - 10) + ' belas'; if (x < 100) return s(Math.floor(x / 10)) + ' puluh' + (x % 10 ? ' ' + s(x % 10) : ''); if (x < 200) return 'seratus' + (x - 100 ? ' ' + s(x - 100) : ''); if (x < 1000) return s(Math.floor(x / 100)) + ' ratus' + (x % 100 ? ' ' + s(x % 100) : ''); if (x < 2000) return 'seribu' + (x - 1000 ? ' ' + s(x - 1000) : ''); if (x < 1e6) return s(Math.floor(x / 1000)) + ' ribu' + (x % 1000 ? ' ' + s(x % 1000) : ''); if (x < 1e9) return s(Math.floor(x / 1e6)) + ' juta' + (x % 1e6 ? ' ' + s(x % 1e6) : ''); return s(Math.floor(x / 1e9)) + ' miliar' + (x % 1e9 ? ' ' + s(x % 1e9) : ''); }; return s(n).replace(/\s+/g, ' ').trim(); };
+  const terbilang = (n) => { n = Math.round(Math.abs(Number(n) || 0)); if (n === 0) return 'nol'; const w = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas']; const s = (x) => { if (x < 12) return w[x]; if (x < 20) return s(x - 10) + ' belas'; if (x < 100) return s(Math.floor(x / 10)) + ' puluh' + (x % 10 ? ' ' + s(x % 10) : ''); if (x < 200) return 'seratus' + (x - 100 ? ' ' + s(x - 100) : ''); if (x < 1000) return s(Math.floor(x / 100)) + ' ratus' + (x % 100 ? ' ' + s(x % 100) : ''); if (x < 2000) return 'seribu' + (x - 1000 ? ' ' + s(x - 1000) : ''); if (x < 1e6) return s(Math.floor(x / 1000)) + ' ribu' + (x % 1000 ? ' ' + s(x % 1000) : ''); if (x < 1e9) return s(Math.floor(x / 1e6)) + ' juta' + (x % 1e6 ? ' ' + s(x % 1e6) : ''); return s(Math.floor(x / 1e9)) + ' miliar' + (x % 1e9 ? ' ' + s(x % 1e9) : ''); }; return s(n).replace(/\s+/g, ' ').trim(); };
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const save = () => DB.save();
   let USER = null;
@@ -1200,7 +1200,6 @@
       columnStyles: { 2: right },
       body: [
         ...(sjs.length ? [[`Jasa pengiriman — ${sjs.length} Surat Jalan (rincian pada lampiran)`, [...new Set(sjs.map(sjSI).filter(Boolean))].join(', ') || sjs[0].no, rp(sjsTotal)]] : [[i.desc || 'Jasa pengiriman', i.ref || '', rp(i.amount)]]),
-        [{ content: `PPN ${((S.tax && S.tax.ppnRate) || 1.1)}%`, colSpan: 2 }, rp(i.ppnAmt || 0)],
         [{ content: 'TOTAL TAGIHAN', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: rp(i.total || i.amount), styles: { fontStyle: 'bold' } }],
         [{ content: `PPh 23 ${((S.tax && S.tax.pph23Rate) || 2)}% (dipotong pemotong)`, colSpan: 2 }, '(' + rp(i.pph23Amt || 0) + ')'],
         [{ content: 'Dibayar Bersih', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: rp((i.total || i.amount) - (i.pph23Amt || 0)), styles: { fontStyle: 'bold' } }]
@@ -1855,7 +1854,6 @@
       <div><strong>Kepada:</strong><br>${esc(cust.name || '-')}${cust.npwp ? '<br>NPWP: ' + esc(cust.npwp) : ''}<br>${esc(cust.address || '')}</div></div>
       <table class="sj-table"><tr><th style="width:55%">Uraian</th><th>Ref (SJ / SI)</th><th class="right">Jumlah</th></tr>
       ${sjs.length ? `<tr><td>Jasa pengiriman — ${sjs.length} Surat Jalan (rincian pada lampiran)</td><td>${esc([...new Set(sjs.map(sjSI).filter(Boolean))].join(', ') || sjs[0].no)}<br><span style="color:#666;font-size:8pt">${esc(sjs[0].no)}${sjs.length > 1 ? ' s/d ' + esc(sjs[sjs.length - 1].no) : ''}</span></td><td class="right">${rp(sjsTotal)}</td></tr>` : `<tr><td>${esc(i.desc || 'Jasa pengiriman')}</td><td>${esc(i.ref)}</td><td class="right">${rp(i.amount)}</td></tr>`}
-      <tr><td colspan="2">PPN ${((S.tax && S.tax.ppnRate) || 1.1)}%</td><td class="right">${rp(i.ppnAmt || 0)}</td></tr>
       <tr><td colspan="2"><strong>TOTAL TAGIHAN</strong></td><td class="right"><strong>${rp(i.total || i.amount)}</strong></td></tr>
       <tr><td colspan="2">PPh 23 ${((S.tax && S.tax.pph23Rate) || 2)}% (dipotong pemotong)</td><td class="right">(${rp(i.pph23Amt || 0)})</td></tr>
       <tr><td colspan="2"><strong>Dibayar Bersih</strong></td><td class="right"><strong>${rp((i.total || i.amount) - (i.pph23Amt || 0))}</strong></td></tr></table>
