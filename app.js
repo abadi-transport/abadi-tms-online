@@ -1573,7 +1573,7 @@
       <div id="t_map" class="map-box" style="height:440px"></div>
       <div id="liveInfo" class="muted" style="margin-top:8px"></div></div>`;
   VIEWS.tracking_bind = () => {
-    const shareBtn = (id, no) => `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-navy" data-washare="${id}">💬 Bagikan Posisi ke Pelanggan (WA)</button><a class="btn" href="track.html?no=${encodeURIComponent(no)}" target="_blank" rel="noopener">📍 Buka Halaman Lacak ↗</a></div>`;
+    const shareBtn = (id, no) => `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-navy" data-washare="${id}">💬 Bagikan Posisi ke Pelanggan (WA)</button><a class="btn" href="track.html?token=${encodeURIComponent((find('sj', id) || {}).trackToken || '')}" target="_blank" rel="noopener">📍 Buka Halaman Lacak ↗</a></div>`;
     const bindShare = () => $$('#t_result [data-washare]').forEach(b => b.onclick = () => waSharePos(b.dataset.washare));
     let searchId = null;
     const show = (id) => { searchId = id; const s = find('sj', id); const pos = S.positions[id] || [];
@@ -1723,7 +1723,7 @@
     const pos = S.positions[sjId] || []; const last = pos[pos.length - 1];
     const mapsUrl = last ? `https://maps.google.com/?q=${last.lat},${last.lng}` : '';
     const base = location.href.split('/').slice(0, -1).join('/');
-    const trackUrl = ONLINE ? base + '/track.html?no=' + encodeURIComponent(s.no) : '';
+    const trackUrl = ONLINE ? base + '/track.html?token=' + encodeURIComponent(s.trackToken || '') : '';
     const stLabel = (STATUS.sj[s.status] || [s.status])[0];
     let msg = `*PT ABADI TRANSPORT NUSINDO*\nPengiriman *${s.no}*\nRute: ${s.origin} → ${s.dest}\nStatus: ${stLabel}\nArmada: ${s.plate || '-'} · Driver: ${s.driverName || '-'}`;
     if (last) msg += `\n\n📍 Posisi terakhir armada (${new Date(last.ts).toLocaleString('id-ID')}):\n${mapsUrl}`;

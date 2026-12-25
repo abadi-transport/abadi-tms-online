@@ -56,9 +56,9 @@
 </header>
 <div class="wrap">
   <div class="card">
-    <label>Nomor Surat Jalan</label>
+    <label>Kode Lacak Pengiriman</label>
     <div class="row">
-      <input id="no" placeholder="mis. SJ-20261127-001" autocomplete="off">
+      <input id="no" placeholder="kode acak dari tautan / QR pengirim" autocomplete="off">
       <button id="go">Lacak</button>
     </div>
     <div id="err" class="err"></div>
@@ -112,8 +112,8 @@ function renderTimeline(d) {
   if (d.status === 'batal') { el.innerHTML = '<div class="tl-batal">⛔ Pengiriman ini dibatalkan.</div>'; return; }
   const pos = d.positions || []; const st = d.status;
   const steps = [
-    { label:'Pesanan diterima', desc:d.orderRef ? 'Ref ' + d.orderRef : 'Pesanan pelanggan', ts:d.orderDate || d.date, done:true },
-    { label:'Driver ditugaskan', desc:(d.driverName || 'Driver') + (d.plate ? ' · ' + d.plate : ''), ts:d.dispatchWhen || d.date, done:true },
+    { label:'Pesanan diterima', desc:'Pesanan pelanggan', ts:d.orderDate || d.date, done:true },
+    { label:'Driver ditugaskan', desc:'Armada disiapkan', ts:d.dispatchWhen || d.date, done:true },
     { label:'Dikonfirmasi driver — Surat Jalan dibuat', desc:d.no, ts:d.confirmAt || d.date, done:true },
     { label:'Dalam perjalanan', desc:pos.length ? pos.length + ' titik GPS terkirim' : 'Menunggu posisi GPS driver', ts:pos[0] && pos[0].ts, done:pos.length > 0 || st === 'tiba' || st === 'selesai' },
     { label:'Tiba di tujuan — bongkar', desc:d.dest, ts:d.tibaAt || ((st === 'tiba' || st === 'selesai') ? (pos.slice(-1)[0] || {}).ts : null), done:st === 'tiba' || st === 'selesai' },
@@ -130,7 +130,7 @@ function renderTimeline(d) {
 function shareWA() {
   if (!lastData) return;
   const pos = lastData.positions || []; const last = pos[pos.length - 1];
-  const link = location.origin + location.pathname + '?no=' + encodeURIComponent(lastData.no);
+  const link = location.origin + location.pathname + '?token=' + encodeURIComponent(current);
   let msg = '*PT ABADI TRANSPORT NUSINDO*\nPengiriman *' + lastData.no + '*\nRute: ' + lastData.origin + ' → ' + lastData.dest + '\nStatus: ' + ((STATUS[lastData.status] || [lastData.status])[0]);
   if (last) msg += '\n\n📍 Posisi terakhir armada:\nhttps://maps.google.com/?q=' + last.lat + ',' + last.lng;
   msg += '\n\n🔎 Lacak posisi live:\n' + link;
@@ -140,7 +140,7 @@ function shareWA() {
 async function track(no) {
   $('#err').textContent = '';
   try {
-    const r = await fetch('/api/public/track?no=' + encodeURIComponent(no));
+    const r = await fetch('/api/public/track?token=' + encodeURIComponent(no));
     const d = await r.json();
     if (!d.ok) { $('#out').innerHTML = ''; $('#err').textContent = d.error || 'Tidak ditemukan'; stop(); return; }
     current = no; lastData = d;
@@ -151,10 +151,8 @@ async function track(no) {
       $('#out').innerHTML = `<div class="card">
         <span class="badge ${st[1]}" id="stBadge">${st[0]}</span> <strong>${esc(d.no)}</strong>
         <dl class="kv">
-          <dt>Pelanggan</dt><dd>${esc(d.custName || '-')}</dd>
           <dt>Rute</dt><dd>${esc(d.origin)} → ${esc(d.dest)}</dd>
-          <dt>Armada</dt><dd>${esc(d.plate || '-')}</dd>
-          <dt>Driver</dt><dd>${esc(d.driverName || '-')}</dd>
+          <dt>Tanggal</dt><dd>${esc(d.date || '-')}</dd>
         </dl>
         <div class="tl-title">Status Pengiriman</div>
         <div id="tl"></div>
@@ -183,7 +181,7 @@ function start() { stop(); timer = setInterval(() => current && track(current), 
 function stop() { if (timer) clearInterval(timer); timer = null; }
 $('#go').onclick = () => { const v = $('#no').value.trim(); if (v) { if (map) { map.remove(); map = null; layers = null; truck = null; line = null; lastLL = null; firstFit = true; } $('#out').innerHTML = ''; track(v); } };
 $('#no').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
-const q = new URLSearchParams(location.search).get('no');
+const q = new URLSearchParams(location.search).get('token');
 if (q) { $('#no').value = q; track(q); }
 </script>
 </body>

@@ -102,11 +102,38 @@ function bump(origin) { rev++; persist(); broadcast({ type: 'update', rev, origi
 function broadcast(obj) { const msg = 'data: ' + JSON.stringify(obj) + '\n\n'; for (const c of sseClients) { try { c.res.write(msg); } catch {} } }
 
 /* ---------- util http ---------- */
-function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, headers || {})); res.end(b); }
+function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, secHeaders(Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, headers || {}))); res.end(b); }
 function readBody(req) { return new Promise((res, rej) => { const chunks = []; let n = 0; req.on('data', c => { n += c.length; if (n > MAX_BODY) { rej(new Error('body terlalu besar')); req.destroy(); } else chunks.push(c); }); req.on('end', () => res(Buffer.concat(chunks))); req.on('error', rej); }); }
 function parseCookies(req) { const out = {}; (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) out[p.slice(0, i).trim()] = p.slice(i + 1).trim(); }); return out; }
 function authUser(req) { const t = parseCookies(req).sid; const uid = t && sessions[t]; const u = uid ? state.users.find(x => x.id === uid) : null; return u && u.active === false ? null : u; }
 const clientIdOf = (req) => req.headers['x-client-id'] || '';
+
+/* ---------- v60: keamanan ---------- */
+/* PIN di-hash scrypt (KDF memory-hard, bawaan Node crypto — bukan teks biasa/MD5/SHA1 polos). */
+const PIN_PREFIX = 'scrypt$';
+function hashPin(pin) { const salt = crypto.randomBytes(16); const h = crypto.scryptSync(String(pin), salt, 64); return PIN_PREFIX + salt.toString('hex') + '$' + h.toString('hex'); }
+function verifyPin(pin, stored) {
+  const s = String(stored || '');
+  if (s.startsWith(PIN_PREFIX)) { const parts = s.split('$'); if (parts.length !== 3) return false; try { const salt = Buffer.from(parts[1], 'hex'); const want = Buffer.from(parts[2], 'hex'); const got = crypto.scryptSync(String(pin), salt, 64); return got.length === want.length && crypto.timingSafeEqual(got, want); } catch { return false; } }
+  return false; /* PIN lama teks-biasa tidak diterima lagi (sudah dimigrasi hash) */
+}
+const isHashedPin = (p) => String(p || '').startsWith(PIN_PREFIX);
+/* Batas percobaan PIN: per AKUN (5 salah / 60 dtk) dan per IP (10 salah / 60 dtk). */
+const accountFails = {}, ipFails = {};
+const ACC_MAX = 5, IP_MAX = 10, LOCK_MS = 60000;
+function lockCheck(map, key, now) { const r = map[key]; return r && r.until > now ? Math.ceil((r.until - now) / 1000) : 0; }
+function lockBump(map, key, max, now) { const r = map[key] || { n: 0, until: 0 }; r.n++; if (r.n >= max) { r.until = now + LOCK_MS; r.n = 0; } map[key] = r; }
+/* Header keamanan standar untuk semua respons. */
+function secHeaders(extra) { return Object.assign({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' }, extra || {}); }
+const isHttps = (req) => req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted === true;
+/* Akses media: admin/owner semua; staff operasional; driver HANYA media SJ miliknya (anti-IDOR). */
+function canAccessMedia(user, meta) {
+  if (user.role === 'admin' || user.role === 'owner' || user.role === 'staff') return true;
+  if (user.role === 'driver') return state.sj.some(s => s.id === meta.sjId && s.driverId === user.id);
+  return false;
+}
+/* Kode lacak publik acak per SJ (resi berurutan tidak bisa ditebak). */
+function ensureTrackTokens() { let changed = false; state.sj.forEach(s => { if (!s.trackToken) { s.trackToken = crypto.randomBytes(9).toString('hex'); changed = true; } }); return changed; }
 
 /* ---------- state untuk klien (PIN tidak pernah dikirim; driver tanpa data keuangan) ---------- */
 function clientState(user) {
@@ -261,7 +288,7 @@ function mergeState(incoming, user, deviceId) {
     /* Owner: menulis semua modul operasional + master (pelanggan/armada/ekspedisi).
        TIDAK boleh mengubah Pengaturan (users/company/tax/finance/destinations). Hapus master dijaga guardMasterDeletions. */
     out = Object.assign({}, state);
-    const allow = new Set(['statusLog', 'customers', 'vehicles']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
+    const allow = new Set(['statusLog', 'customers', 'vehicles', 'users']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
   } else if (user.role === 'staff') {
     /* Admin Terbatas (Karim): operasional penuh. DITOLAK di server: hutang, tarif rute,
@@ -344,8 +371,10 @@ function mergeState(incoming, user, deviceId) {
     if (old && old.status === 'selesai' && s.status !== 'selesai' && !s.unlockReason) return Object.assign({}, s, { status: 'selesai' });
     return s;
   });
-  // PIN tidak dikirim ke klien — pertahankan PIN tersimpan saat admin menyimpan users
-  if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; return u; });
+  // PIN tidak dikirim ke klien — pertahankan PIN tersimpan; v60: hash PIN baru yang masih teks-biasa.
+  if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; else if (u.pin && !isHashedPin(u.pin)) u.pin = hashPin(u.pin); return u; });
+  /* v60: kode lacak acak per SJ (resi berurutan tak bisa ditebak). */
+  if (Array.isArray(out.sj)) out.sj.forEach(s => { if (!s.trackToken) s.trackToken = crypto.randomBytes(9).toString('hex'); });
   /* v59: pengaman hapus master (owner-only & belum dipakai), proteksi akun penuh/sendiri, catatan aktivitas */
   guardMasterDeletions(state, out, user);
   guardUserProtection(state, out, user);
@@ -375,49 +404,53 @@ async function handleApi(req, res, url) {
   const p = url.pathname;
   const user = authUser(req);
 
-  // publik: lacak pengiriman untuk pelanggan (tanpa login)
+  // publik: lacak pengiriman untuk pelanggan (tanpa login) — v60: wajib KODE ACAK (trackToken),
+  // resi berurutan tidak bisa ditebak; data pribadi (nama pelanggan/driver/plat/ref pesanan) TIDAK dikirim.
   if (p === '/api/public/track' && req.method === 'GET') {
-    const no = (url.searchParams.get('no') || '').trim().toLowerCase();
-    const s = state.sj.find(x => String(x.no).toLowerCase() === no && x.status !== 'batal');
-    if (!s) return send(res, 404, { ok: false, error: 'Surat jalan tidak ditemukan' });
+    const token = (url.searchParams.get('token') || '').trim();
+    if (!token) return send(res, 400, { ok: false, error: 'Kode lacak diperlukan. Minta tautan lacak resmi dari pengirim.' });
+    const s = state.sj.find(x => x.trackToken === token && x.status !== 'batal');
+    if (!s) return send(res, 404, { ok: false, error: 'Kode lacak tidak ditemukan' });
     const d = s.dispatchId ? state.dispatches.find(x => x.id === s.dispatchId) : null;
-    const o = d ? state.orders.find(x => x.id === d.orderId) : null;
-    return send(res, 200, { ok: true, company: state.company.name, no: s.no, status: s.status, origin: s.origin, dest: s.dest, plate: s.plate, driverName: s.driverName || (state.users.find(u => u.id === s.driverId) || {}).name || '', custName: s.custName, date: s.date, positions: state.positions[s.id] || [], orderDate: (o && o.date) || s.date, orderRef: (o && o.ref) || '', dispatchWhen: (d && d.when) || s.date, confirmAt: (d && d.confirmAt) || null, tibaAt: s.tibaAt || null, doneAt: s.doneAt || null });
+    return send(res, 200, { ok: true, no: s.no, status: s.status, origin: s.origin, dest: s.dest, date: s.date, positions: state.positions[s.id] || [], dispatchWhen: (d && d.when) || s.date, confirmAt: (d && d.confirmAt) || null, tibaAt: s.tibaAt || null, doneAt: s.doneAt || null });
   }
 
   if (p === '/api/state' && req.method === 'GET') {
-    /* v59: halaman login TIDAK menerima daftar pengguna (tidak ada dropdown akun). */
-    if (!user) return send(res, 200, { ok: false });
+    /* v60: tanpa login = 401 (tidak membocorkan data apa pun, termasuk daftar akun). */
+    if (!user) return send(res, 401, { ok: false, error: 'Belum login' });
     return send(res, 200, { ok: true, rev, state: clientState(user) });
   }
 
   if (p === '/api/login' && req.method === 'POST') {
     const b = JSON.parse((await readBody(req)).toString() || '{}');
-    /* v59: login pakai Nama Akun (username, case-insensitive) + PIN. userId lama tetap didukung utk kompatibilitas. */
+    /* v60: login Nama Akun (case-insensitive) + PIN ter-hash scrypt. Kunci per AKUN (5 salah) & per IP (10 salah), 60 dtk. */
     const uname = String(b.username || '').trim().toLowerCase();
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
-    const key = (uname || String(b.userId || '')) + '|' + ip;
     const now = Date.now();
-    const rec = loginFails[key] || { n: 0, until: 0 };
-    if (rec.until > now) return send(res, 429, { ok: false, error: 'Terlalu banyak percobaan salah. Coba lagi dalam ' + Math.ceil((rec.until - now) / 1000) + ' detik.' });
+    const accKey = uname || String(b.userId || '');
+    const accLock = lockCheck(accountFails, accKey, now);
+    const ipLock = lockCheck(ipFails, ip, now);
+    if (accLock || ipLock) return send(res, 429, { ok: false, error: 'Terlalu banyak percobaan salah. Coba lagi dalam ' + Math.max(accLock, ipLock) + ' detik.' });
     const u = (b.userId && state.users.find(x => x.id === b.userId))
       || state.users.find(x => String(x.username || '').toLowerCase() === uname)
       || state.users.find(x => String(x.name || '').toLowerCase() === uname);
     /* Pesan umum — tidak membocorkan apakah akun ada atau tidak. */
-    if (!u || String(b.pin) !== String(u.pin)) {
-      rec.n++; if (rec.n >= 5) { rec.until = now + 60000; rec.n = 0; } loginFails[key] = rec;
+    if (!u || !verifyPin(b.pin, u.pin)) {
+      if (accKey) lockBump(accountFails, accKey, ACC_MAX, now);
+      lockBump(ipFails, ip, IP_MAX, now);
       return send(res, 401, { ok: false, error: 'Nama akun atau PIN salah' });
     }
     if (u.active === false) return send(res, 403, { ok: false, error: 'Akun ini dinonaktifkan — hubungi Admin 1' });
-    delete loginFails[key];
+    delete accountFails[accKey]; delete ipFails[ip];
     const token = crypto.randomBytes(24).toString('hex');
     sessions[token] = u.id; persist();
-    return send(res, 200, { ok: true, rev, state: clientState(u) }, { 'Set-Cookie': 'sid=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000' });
+    const secure = isHttps(req) ? '; Secure' : '';
+    return send(res, 200, { ok: true, rev, state: clientState(u) }, { 'Set-Cookie': 'sid=' + token + '; Path=/; HttpOnly; SameSite=Lax' + secure + '; Max-Age=2592000' });
   }
 
   if (p === '/api/logout' && req.method === 'POST') {
     const t = parseCookies(req).sid; if (t) { delete sessions[t]; persist(); }
-    return send(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; Path=/; HttpOnly; Max-Age=0' });
+    return send(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; Path=/; HttpOnly; SameSite=Lax' + (isHttps(req) ? '; Secure' : '') + '; Max-Age=0' });
   }
 
   if (!user) return send(res, 401, { ok: false, error: 'Belum login' });
@@ -431,9 +464,9 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/pin' && req.method === 'POST') {
     const b = JSON.parse((await readBody(req)).toString() || '{}');
-    if (String(b.old) !== String(user.pin)) return send(res, 400, { ok: false, error: 'PIN lama salah' });
+    if (!verifyPin(b.old, user.pin)) return send(res, 400, { ok: false, error: 'PIN lama salah' });
     if (!/^\d{4,6}$/.test(String(b.new || ''))) return send(res, 400, { ok: false, error: 'PIN baru harus 4–6 angka' });
-    user.pin = String(b.new); bump(clientIdOf(req));
+    user.pin = hashPin(b.new); bump(clientIdOf(req));
     return send(res, 200, { ok: true });
   }
 
@@ -460,7 +493,7 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/media' && req.method === 'GET') {
     const sjId = url.searchParams.get('sjId') || '';
-    const list = mediaMeta.filter(m => !sjId || m.sjId === sjId).map(m => ({ id: m.id, sjId: m.sjId, momen: m.momen, kind: m.kind, ts: m.ts, url: '/api/media/' + m.id + '/file' }));
+    const list = mediaMeta.filter(m => (!sjId || m.sjId === sjId) && canAccessMedia(user, m)).map(m => ({ id: m.id, sjId: m.sjId, momen: m.momen, kind: m.kind, ts: m.ts, url: '/api/media/' + m.id + '/file' }));
     return send(res, 200, { ok: true, items: list });
   }
 
@@ -468,7 +501,8 @@ async function handleApi(req, res, url) {
   if (mFile && req.method === 'GET') {
     const meta = mediaMeta.find(m => m.id === mFile[1]);
     if (!meta) return send(res, 404, { ok: false });
-    try { const buf = await mediaRead(meta.id); res.writeHead(200, { 'Content-Type': meta.mime || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400', 'Content-Length': buf.length }); return res.end(buf); }
+    if (!canAccessMedia(user, meta)) return send(res, 403, { ok: false, error: 'Tidak berhak mengakses media ini' });
+    try { const buf = await mediaRead(meta.id); res.writeHead(200, secHeaders({ 'Content-Type': meta.mime || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400', 'Content-Length': buf.length })); return res.end(buf); }
     catch { return send(res, 404, { ok: false }); }
   }
 
@@ -476,7 +510,7 @@ async function handleApi(req, res, url) {
   if (mDel && req.method === 'DELETE') {
     const meta = mediaMeta.find(m => m.id === mDel[1]);
     if (!meta) return send(res, 404, { ok: false });
-    if (user.role !== 'admin' && meta.uploadedBy !== user.id) return send(res, 403, { ok: false, error: 'Tidak berhak menghapus' });
+    if (user.role !== 'admin' && user.role !== 'owner' && meta.uploadedBy !== user.id) return send(res, 403, { ok: false, error: 'Tidak berhak menghapus' });
     await mediaRemove(meta.id);
     mediaMeta = mediaMeta.filter(m => m.id !== meta.id);
     persistMedia(); bump(clientIdOf(req));
@@ -542,13 +576,15 @@ function serveStatic(req, res, url) {
     const ext = path.extname(fp).toLowerCase();
     /* File inti aplikasi jangan di-cache browser agar update langsung terpakai; aset vendor boleh cache 1 jam */
     const noCache = ext === '.html' || /(^|[\/\\])(app\.js|db\.js|styles\.css|sw\.js|manifest\.webmanifest)$/.test(fp);
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': noCache ? 'no-cache, no-store, must-revalidate' : 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    res.writeHead(200, secHeaders({ 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': noCache ? 'no-cache, no-store, must-revalidate' : 'public, max-age=3600' }));
     res.end(buf);
   });
 }
 
 const server = http.createServer(async (req, res) => {
   try {
+    /* v60: di belakang proxy HTTPS, permintaan HTTP polos dialihkan ke HTTPS (HSTS aktif). */
+    if (req.headers['x-forwarded-proto'] === 'http') { res.writeHead(301, secHeaders({ 'Location': 'https://' + (req.headers.host || '') + req.url })); return res.end(); }
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
@@ -727,6 +763,14 @@ function fixRekon25Des() {
   console.log('Perbaikan rekonsiliasi 25 Des (1x, ' + applied + ' perubahan): ' + changes.join(' | '));
 }
 
+/* ---------- v60: migrasi keamanan (1x) — hash PIN teks-biasa & kode lacak acak ---------- */
+function migrateSecurity() {
+  let pins = 0;
+  state.users.forEach(u => { if (u.pin && !isHashedPin(u.pin)) { u.pin = hashPin(u.pin); pins++; } });
+  const tok = ensureTrackTokens();
+  if (pins || tok) { persist(); console.log('Migrasi keamanan v60: ' + pins + ' PIN di-hash scrypt' + (tok ? ', kode lacak acak dibuat' : '')); }
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -740,7 +784,7 @@ function fixRekon25Des() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -751,7 +795,7 @@ function fixRekon25Des() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
