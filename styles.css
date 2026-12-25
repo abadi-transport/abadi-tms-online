@@ -568,3 +568,15 @@ nav{padding:6px 0}
 .gf-tab{padding:7px 16px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
 .gf-tab:hover{border-color:var(--orange)}
 .gf-tab.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+
+/* ===== v53: Invoice gabungan (Belum Ditagih) — palet final Navy+Orange ===== */
+.uninv-bar{background:#fff;border:1px solid var(--line,#E5E7EB);border-top:3px solid var(--navy,#1E3A5F);border-radius:8px;padding:10px 12px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.uninv-sum{font-size:13px;color:var(--ink,#1A1A1A);flex:1;min-width:260px}
+.uninv-sum strong{color:var(--navy,#1E3A5F)}
+.uninv-act{display:flex;gap:8px;flex-wrap:wrap}
+.uninv-warn{width:100%;font-size:12px;color:var(--orange,#FF7A00);font-weight:600}
+.uninv-note{width:100%;font-size:12px;color:#6B7280}
+.gf-pick{width:36px;text-align:center}
+.gf-pick input,.m-pick input{width:16px;height:16px;accent-color:var(--orange,#FF7A00);cursor:pointer}
+.m-pick{display:inline-flex;align-items:center;margin-right:6px}
+#uninvMake:disabled{opacity:.5;cursor:not-allowed}

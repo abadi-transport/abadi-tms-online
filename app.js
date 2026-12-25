@@ -336,6 +336,31 @@
       return false;
     });
   };
+  /* Customer SJ: dari SJ itu sendiri, pesanan tertaut, atau pesanan yang No SI-nya cocok.
+     Dipakai untuk tampilan kolom Pelanggan & pengelompokan invoice gabungan (data tidak diubah). */
+  const sjCustId = (s) => {
+    if (!s) return '';
+    if (s.customerId) return s.customerId;
+    const o = orderOfSJ(s);
+    if (o && o.customerId) return o.customerId;
+    const si = norm(sjSI(s));
+    if (si) { const mo = S.orders.find(x => norm(x.si || x.ref) === si); if (mo && mo.customerId) return mo.customerId; }
+    return '';
+  };
+  const sjCustName = (s) => {
+    if (!s) return '';
+    const id = sjCustId(s);
+    if (id) { const n = custName(id); if (n && n !== '-') return n; }
+    if (s.custName && s.custName !== '-') return s.custName;
+    const o = orderOfSJ(s);
+    if (o && o.custName && o.custName !== '-') return o.custName;
+    return '';
+  };
+  /* Anti-dobel No SI / No PO: cari pesanan lain yang memakai nomor sama (kecuali diri sendiri saat edit) */
+  const orderDup = (si, excludeId) => {
+    const v = norm(si); if (!v) return null;
+    return S.orders.find(x => x.id !== excludeId && (norm(x.si || x.ref) === v || (x.po && norm(x.po) === v))) || null;
+  };
   /* Sinkron otomatis SJ -> invoice belum lunas yang menagih SJ ini */
   function syncInvoiceFromSJ(sjId) {
     let n = 0;
@@ -717,8 +742,11 @@
       custInfo(); if (isNew) applyRoute(true); else recalc(false);
       $('#mSave').onclick = () => {
         const si = $('#f_si').value.trim(); if (!si) return toast('No PO / Ref (No SI dari TRITEGUH) wajib diisi', true);
-        const dup = S.orders.find(x => x.id !== o.id && norm(x.si || x.ref) === norm(si));
-        if (dup) return toast('No SI ini sudah dipakai di PO ' + (dup.si || dup.ref) + ', duplikat?', true);
+        const dup = orderDup(si, o.id);
+        if (dup) {
+          alert('No SI / No PO "' + si + '" SUDAH DIPAKAI — simpan DITOLAK (anti-dobel).\n\nPesanan lama yang memakai nomor ini:\n• No SI/PO: ' + (dup.si || dup.ref) + '\n• Tanggal: ' + fmtDate(dup.date) + '\n• Toko/Tujuan: ' + (dup.dest || '-') + '\n• Status: ' + ((STATUS.order[dup.status] || [dup.status])[0]) + '\n\nGunakan No SI/PO lain, atau edit pesanan lama tersebut bila memang perlu.');
+          return;
+        }
         const custId = $('#f_cust').value; if (!custId) return toast('Pilih pelanggan dari master (atau + Pelanggan Baru)', true);
         const dest = $('#f_dest').value.trim(); if (!dest) return toast('Pilih Nama Rute dari Master Ongkos & Rute', true);
         const arm = $('#f_armada').value; if (!arm) return toast('Pilih jenis kendaraan', true);
@@ -1156,6 +1184,8 @@
   }
   async function downloadInvoice(id) {
     const i = find('invoices', id); const cust = find('customers', i.customerId) || {};
+    const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean);
+    const sjsTotal = sjs.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
     const { doc, y, M, W } = await pdfHeader('INVOICE / FAKTUR PENAGIHAN', invQr(i));
     doc.setFontSize(9); doc.setFont('helvetica', 'normal');
     doc.text(`No Invoice: ${i.no}`, M, y + 4); doc.text(`Tanggal: ${fmtDate(i.date)}`, M, y + 9); doc.text(`Jatuh Tempo: ${fmtDate(i.due)}${i.top ? ' (TOP ' + i.top + ' Hari)' : ''}`, M, y + 14);
@@ -1169,16 +1199,34 @@
       head: [['Uraian', 'Ref (SJ / SI)', 'Jumlah']], headStyles: { fillColor: [238, 242, 248], textColor: 0 },
       columnStyles: { 2: right },
       body: [
-        ...(() => { const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean); return sjs.length ? sjs.map(s => [`Jasa kirim ${s.origin}→${s.dest}${s.cargo ? ' — ' + s.cargo : ''}`, s.no + '\n' + siLabel(s), rp(s.ongkos)]) : [[i.desc || 'Jasa pengiriman', i.ref || '', rp(i.amount)]]; })(),
+        ...(sjs.length ? [[`Jasa pengiriman — ${sjs.length} Surat Jalan (rincian pada lampiran)`, [...new Set(sjs.map(sjSI).filter(Boolean))].join(', ') || sjs[0].no, rp(sjsTotal)]] : [[i.desc || 'Jasa pengiriman', i.ref || '', rp(i.amount)]]),
         [{ content: `PPN ${((S.tax && S.tax.ppnRate) || 1.1)}%`, colSpan: 2 }, rp(i.ppnAmt || 0)],
         [{ content: 'TOTAL TAGIHAN', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: rp(i.total || i.amount), styles: { fontStyle: 'bold' } }],
         [{ content: `PPh 23 ${((S.tax && S.tax.pph23Rate) || 2)}% (dipotong pemotong)`, colSpan: 2 }, '(' + rp(i.pph23Amt || 0) + ')'],
         [{ content: 'Dibayar Bersih', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: rp((i.total || i.amount) - (i.pph23Amt || 0)), styles: { fontStyle: 'bold' } }]
       ] });
     let yy = doc.lastAutoTable.finalY + 6;
+    if (sjs.length) {
+      doc.setFontSize(10); doc.setFont('helvetica', 'bold');
+      doc.text('LAMPIRAN — RINCIAN SURAT JALAN', M, yy); yy += 3;
+      doc.setFont('helvetica', 'normal');
+      doc.autoTable({ startY: yy, margin: { left: M, right: M }, theme: 'grid', styles: { fontSize: 8.5, cellPadding: 2, textColor: 0 },
+        head: [['No SJ', 'No SI', 'Toko Tujuan', 'Tanggal Kirim', 'Ongkos']], headStyles: { fillColor: [238, 242, 248], textColor: 0 },
+        columnStyles: { 4: right },
+        body: [
+          ...sjs.map(s => [s.no, sjSI(s) || '-', s.dest || '-', fmtDate(s.date), rp(Number(s.ongkos) || 0)]),
+          [{ content: 'TOTAL', colSpan: 4, styles: { fontStyle: 'bold' } }, { content: rp(sjsTotal), styles: { fontStyle: 'bold' } }]
+        ] });
+      yy = doc.lastAutoTable.finalY + 6;
+    }
     doc.setFontSize(8.5);
     const terb = doc.splitTextToSize('Terbilang: ' + terbilang(i.total || i.amount) + ' Rupiah. Mohon pembayaran sebelum jatuh tempo.', W - 2 * M);
     doc.text(terb, M, yy); yy += terb.length * 3.5 + 3;
+    if ((i.total || i.amount) > 5000000) {
+      doc.setFont('helvetica', 'bold');
+      doc.text('Catatan: Total tagihan di atas Rp 5.000.000 — wajib materai.', M, yy); yy += 5;
+      doc.setFont('helvetica', 'normal');
+    }
     const bank = find('cashAccounts', i.bankAccId) || S.cashAccounts.find(a => a.type === 'bank' && a.rekening);
     if (bank) {
       doc.setFontSize(9.5);
@@ -1569,13 +1617,52 @@
 
   /* ===================== INVOICE & PENAGIHAN ===================== */
   const invStatus = { belum: ['Draf', 'b-wait'], terkirim: ['Ditagih', 'b-prog'], lunas: ['Lunas', 'b-lunas'] };
+  /* ---- Invoice gabungan dari tab Belum Ditagih: maks 5 SJ, customer wajib sama ---- */
+  let UNINV_SEL = [];
+  const UNINV_MAX = 5;
+  const uninvSelSjs = () => UNINV_SEL.map(id => find('sj', id)).filter(s => s && s.status === 'selesai' && !sjIsInvoiced(s));
+  function uninvSelInfo() {
+    const sjs = uninvSelSjs();
+    const total = sjs.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
+    const t = TAX();
+    const pph = Math.round(total * t.pph / 100);
+    const ppn = (S.tax && S.tax.pkp) ? Math.round(total * t.ppn / 100) : 0;
+    const custIds = [...new Set(sjs.map(sjCustId))];
+    const mixed = custIds.length > 1;
+    const names = custIds.map(id => id ? custName(id) : '(tanpa customer)');
+    return { sjs, count: sjs.length, total, pph, ppn, net: total + ppn - pph, custIds, mixed, names };
+  }
+  /* Murni (bisa diuji): bangun 1 invoice gabungan dari ids SJ. Tidak menulis apa pun. */
+  function buildCombinedInvoice(ids) {
+    const sjs = (ids || []).map(id => find('sj', id)).filter(Boolean);
+    if (!sjs.length) return { ok: false, error: 'Pilih minimal 1 SJ di tab Belum Ditagih' };
+    if (sjs.length > UNINV_MAX) return { ok: false, error: 'Maksimal ' + UNINV_MAX + ' SJ per invoice gabungan — lebih dari ' + UNINV_MAX + ' tidak bisa dicentang' };
+    if (sjs.some(s => s.status !== 'selesai')) return { ok: false, error: 'Hanya SJ berstatus Terkirim yang bisa ditagih' };
+    if (sjs.some(s => sjIsInvoiced(s))) return { ok: false, error: 'Ada SJ yang sudah masuk invoice lain — terkunci, tidak bisa dipilih lagi' };
+    const cids = [...new Set(sjs.map(sjCustId))];
+    if (cids.length > 1) return { ok: false, error: 'Customer berbeda (' + cids.map(id => id ? custName(id) : '(kosong)').join(', ') + ') — invoice gabungan hanya untuk customer yang sama' };
+    const amount = sjs.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
+    if (!amount) return { ok: false, error: 'Total ongkos SJ terpilih masih Rp 0' };
+    const t = TAX();
+    const pph23 = !(S.tax && S.tax.defaultPungut === false);
+    const ppn = !!(S.tax && S.tax.pkp);
+    const pph23Amt = pph23 ? Math.round(amount * t.pph / 100) : 0;
+    const ppnAmt = ppn ? Math.round(amount * t.ppn / 100) : 0;
+    const refs = [...new Set(sjs.map(sjSI).filter(Boolean))];
+    const firstOrd = sjs.map(orderOfSJ).find(Boolean);
+    const top = Number(firstOrd && firstOrd.top || 30);
+    const date = today();
+    const inv = { id: rid('inv'), no: DB.nextNo('invoice', 'INV-'), date, top, due: addDays(date, top), customerId: cids[0] || '', bankAccId: (S.cashAccounts.find(a => a.type === 'bank' && a.rekening) || {}).id || '', sjIds: sjs.map(s => s.id), ref: (refs.length ? refs.join(', ') + ' | ' : '') + 'SJ: ' + sjs.map(s => s.no).join(', '), desc: 'Invoice gabungan ' + sjs.length + ' SJ — ' + sjs.map(s => s.dest).join('; '), amount, pph23, pph23Amt, ppn, ppnAmt, total: amount + ppnAmt, status: 'belum' };
+    stamp(inv);
+    return { ok: true, invoice: inv };
+  }
   /* Belum Ditagih: HANYA SJ berstatus Terkirim (selesai) yang belum punya invoice.
      SJ sudah di-invoice & yang masih Dalam Perjalanan TIDAK tampil di sini. */
   const invUninv = () => S.sj.filter(s => s.status === 'selesai' && !sjIsInvoiced(s));
   const invMatch = (i, q) => !q || norm(i.no).includes(q) || norm(i.ref).includes(q) || norm(custName(i.customerId)).includes(q) || (i.sjIds || []).some(sid => { const s = find('sj', sid); return s && (norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q)); });
   function invoicesFiltered() {
     const st = TBL.invoices, q = norm(st.q);
-    if (st.f === 'uninv') return invUninv().slice().reverse().filter(s => !q || norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q) || norm(custName(s.customerId)).includes(q)).map(s => ({ uninv: true, s }));
+    if (st.f === 'uninv') return invUninv().slice().reverse().filter(s => !q || norm(s.no).includes(q) || norm(sjSI(s)).includes(q) || norm(s.dest).includes(q) || norm(sjCustName(s)).includes(q)).map(s => ({ uninv: true, s }));
     return S.invoices.slice().reverse().filter(i => {
       if (st.f === 'belum' && i.status === 'lunas') return false;
       if (st.f === 'lunas' && i.status !== 'lunas') return false;
@@ -1586,20 +1673,40 @@
   function invoicesTableHtml() {
     const rows = invoicesFiltered(), slice = pageSlice('invoices', rows);
     const base = (TBL.invoices.page - 1) * PAGE_PER;
+    const isUninv = TBL.invoices.f === 'uninv';
+    if (isUninv) UNINV_SEL = UNINV_SEL.filter(id => { const s = find('sj', id); return s && s.status === 'selesai' && !sjIsInvoiced(s); });
+    const pickCell = (s) => `<td class="gf-pick"><input type="checkbox" class="uninv-pick" value="${s.id}" ${UNINV_SEL.includes(s.id) ? 'checked' : ''} title="Pilih untuk invoice gabungan (maks 5)"></td>`;
+    const custCell = (s) => { const n = sjCustName(s); return n ? esc(n) : '<span class="muted">(kosong di data)</span>'; };
     const tr = slice.map((r, i) => {
       if (r.uninv) { const s = r.s;
-        return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td><span class="muted">-</span></td><td>${fmtDate(s.date)}</td><td>${esc(custName(s.customerId))}</td><td>${linkBtn('data-view', s.id, s.no)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><span class="badge b-wait">Belum Ditagih</span></td><td>${actBtn('uninv', s.id)}</td></tr>`; }
+        return `<tr class="rise" style="animation-delay:${i * 50}ms">${pickCell(s)}${noCell(base + i + 1)}<td><span class="muted">-</span></td><td>${fmtDate(s.date)}</td><td>${custCell(s)}</td><td>${linkBtn('data-view', s.id, s.no)}</td><td class="money">${rp(Number(s.ongkos) || 0)}</td><td><span class="badge b-wait">Belum Ditagih</span></td><td>${actBtn('uninv', s.id)}</td></tr>`; }
       const i2 = r.i; const sjs = (i2.sjIds || []).map(x => find('sj', x)).filter(Boolean);
       const sjLabel = sjs.length ? sjs[0].no + (sjs.length > 1 ? ' +' + (sjs.length - 1) : '') : (i2.ref || '-');
       return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-idetail', i2.id, i2.no)}</td><td>${fmtDate(i2.date)}</td><td>${esc(custName(i2.customerId))}</td><td>${esc(sjLabel)}</td><td class="money">${rp(i2.total || i2.amount)}</td><td>${payBadge(i2)}</td><td>${actBtn('invoices', i2.id)}</td></tr>`;
     }).join('');
     const mc = slice.map((r, i) => {
-      if (r.uninv) { const s = r.s; return mCard(base + i + 1, '<span class="badge b-wait">Belum Ditagih</span>', `<strong>${esc(s.dest || '-')}</strong> · ${rp(Number(s.ongkos) || 0)}`, `${fmtDate(s.date)} · ${esc(s.no)}`, actBtn('uninv', s.id)); }
+      if (r.uninv) { const s = r.s; return mCard(base + i + 1, `<label class="m-pick"><input type="checkbox" class="uninv-pick" value="${s.id}" ${UNINV_SEL.includes(s.id) ? 'checked' : ''}></label><span class="badge b-wait">Belum Ditagih</span>`, `<strong>${esc(s.dest || '-')}</strong> · ${rp(Number(s.ongkos) || 0)}`, `${fmtDate(s.date)} · ${esc(s.no)} · ${custCell(s)}`, actBtn('uninv', s.id)); }
       const i2 = r.i; return mCard(base + i + 1, payBadge(i2), `<strong>${esc(i2.no)}</strong> · ${rp(i2.total || i2.amount)}`, `${fmtDate(i2.date)} · ${esc(custName(i2.customerId))}`, actBtn('invoices', i2.id));
     }).join('');
-    return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Tagihan</th><th>Status Bayar</th><th>Aksi</th></tr></thead>
-      <tbody>${tr || '<tr><td colspan="8"><div class="empty">Tidak ada data cocok</div></td></tr>'}</tbody></table>
+    const cols = isUninv ? 9 : 8;
+    const head = isUninv ? '<th>Pilih</th><th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Ongkos</th><th>Status</th><th>Aksi</th>' : '<th>No</th><th>No Invoice</th><th>Tanggal</th><th>Pelanggan</th><th>No SJ</th><th>Tagihan</th><th>Status Bayar</th><th>Aksi</th>';
+    return `${isUninv ? uninvSelBar() : ''}<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr>${head}</tr></thead>
+      <tbody>${tr || `<tr><td colspan="${cols}"><div class="empty">Tidak ada data cocok</div></td></tr>`}</tbody></table>
       <div class="m-cards">${mc || '<div class="empty">Tidak ada data cocok</div>'}</div></div>${gfPager('invoices', rows.length)}`;
+  }
+  /* Ringkasan pilihan invoice gabungan di atas daftar Belum Ditagih */
+  function uninvSelBar() {
+    const info = uninvSelInfo();
+    const t = TAX();
+    const full = info.count >= UNINV_MAX;
+    const disabled = !info.count || info.mixed;
+    const warn = info.mixed
+      ? `<div class="uninv-warn">⚠ Customer berbeda: ${info.names.map(esc).join(' & ')} — tombol Buat Invoice terkunci. Invoice gabungan hanya untuk customer yang sama.</div>`
+      : (full ? `<div class="uninv-note">Maksimal ${UNINV_MAX} SJ per invoice tercapai — SJ ke-6 tidak bisa dicentang.</div>` : '');
+    return `<div class="uninv-bar">
+      <div class="uninv-sum">Terpilih: <strong>${info.count}/${UNINV_MAX}</strong> SJ · Total Ongkos: <strong>${rp(info.total)}</strong> · PPh 23 (${t.pph}%): <strong>${rp(info.pph)}</strong> · Nilai Bersih Diterima: <strong>${rp(info.net)}</strong></div>
+      <div class="uninv-act"><button class="btn btn-orange btn-sm" id="uninvMake" ${disabled ? 'disabled' : ''}>🧾 Buat Invoice Gabungan</button><button class="btn btn-sm" id="uninvClear" ${!info.count ? 'disabled' : ''}>Bersihkan Pilihan</button></div>
+      ${warn}</div>`;
   }
   VIEWS.invoices = () => {
     const blm = S.invoices.filter(i => i.status !== 'lunas').reduce((a, b) => a + (Number(b.amount) || 0), 0);
@@ -1616,7 +1723,25 @@
     bindTblShell('invoices');
   };
   function bindInvActions(root) {
-    $$('[data-uninv]', root).forEach(b => b.onclick = () => { const s = find('sj', b.dataset.uninv); invoiceForm({ customerId: s.customerId, sjIds: [s.id], date: s.date }); });
+    $$('[data-uninv]', root).forEach(b => b.onclick = () => { const s = find('sj', b.dataset.uninv); invoiceForm({ customerId: sjCustId(s), sjIds: [s.id], date: s.date }); });
+    /* Checkbox pilihan invoice gabungan (maks 5, customer sama) */
+    $$('.uninv-pick', root).forEach(c => c.onchange = () => {
+      const id = c.value;
+      if (c.checked) {
+        if (UNINV_SEL.includes(id)) return;
+        if (UNINV_SEL.length >= UNINV_MAX) { c.checked = false; toast('Maksimal ' + UNINV_MAX + ' SJ per invoice gabungan — lebih dari ' + UNINV_MAX + ' tidak bisa dicentang', true); return; }
+        UNINV_SEL.push(id);
+      } else UNINV_SEL = UNINV_SEL.filter(x => x !== id);
+      refreshTbl('invoices');
+    });
+    const mk = $('#uninvMake'); if (mk) mk.onclick = () => {
+      const r = buildCombinedInvoice(UNINV_SEL);
+      if (!r.ok) return toast(r.error, true);
+      S.invoices.push(r.invoice); UNINV_SEL = [];
+      save(); refreshTbl('invoices');
+      toast('Invoice gabungan ' + r.invoice.no + ' dibuat — ' + r.invoice.sjIds.length + ' SJ tertaut & terkunci dari Belum Ditagih');
+    };
+    const cl = $('#uninvClear'); if (cl) cl.onclick = () => { UNINV_SEL = []; refreshTbl('invoices'); };
     $$('[data-edit]', root).forEach(b => b.onclick = () => invoiceForm(find('invoices', b.dataset.edit)));
     $$('[data-print]', root).forEach(b => b.onclick = () => printInvoice(b.dataset.print));
     $$('[data-invpdf]', root).forEach(b => b.onclick = () => downloadInvoice(b.dataset.invpdf));
@@ -1721,18 +1846,25 @@
     }); }
   async function printInvoice(id) {
     const i = find('invoices', id); const c = S.company; const cust = find('customers', i.customerId) || {};
+    const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean);
+    const sjsTotal = sjs.reduce((a, s) => a + (Number(s.ongkos) || 0), 0);
     $('#printArea').innerHTML = `<div class="sj-doc">
       <div class="sj-head"><img class="print-logo" src="icons/logo-atn.jpg" alt=""><div><div class="co">${esc(c.name)}</div><div class="addr">${esc(c.address)}<br>Telp/HP: ${esc(c.phone)} · ${esc(c.website)} · NPWP: ${esc(c.npwp)}</div></div><div style="text-align:center">${qrSvg(invQr(i).payload, 70)}<div style="font-size:7pt;margin-top:2px">Verifikasi: ${invQr(i).code}</div></div></div>
       <div class="sj-title">INVOICE / FAKTUR PENAGIHAN</div>
       <div class="sj-meta"><div>No Invoice: <strong>${esc(i.no)}</strong><br>Tanggal: ${fmtDate(i.date)}<br>Jatuh Tempo: ${fmtDate(i.due)}${i.top ? ' (TOP ' + i.top + ' Hari)' : ''}</div>
       <div><strong>Kepada:</strong><br>${esc(cust.name || '-')}${cust.npwp ? '<br>NPWP: ' + esc(cust.npwp) : ''}<br>${esc(cust.address || '')}</div></div>
       <table class="sj-table"><tr><th style="width:55%">Uraian</th><th>Ref (SJ / SI)</th><th class="right">Jumlah</th></tr>
-      ${(() => { const sjs = (i.sjIds || []).map(x => find('sj', x)).filter(Boolean); return sjs.length ? sjs.map(s => `<tr><td>Jasa kirim ${esc(s.origin)}→${esc(s.dest)}${s.cargo ? ' — ' + esc(s.cargo) : ''}</td><td>${esc(s.no)}<br><span style="color:#666;font-size:8pt">${esc(siLabel(s))}</span></td><td class="right">${rp(s.ongkos)}</td></tr>`).join('') : `<tr><td>${esc(i.desc || 'Jasa pengiriman')}</td><td>${esc(i.ref)}</td><td class="right">${rp(i.amount)}</td></tr>`; })()}
+      ${sjs.length ? `<tr><td>Jasa pengiriman — ${sjs.length} Surat Jalan (rincian pada lampiran)</td><td>${esc([...new Set(sjs.map(sjSI).filter(Boolean))].join(', ') || sjs[0].no)}<br><span style="color:#666;font-size:8pt">${esc(sjs[0].no)}${sjs.length > 1 ? ' s/d ' + esc(sjs[sjs.length - 1].no) : ''}</span></td><td class="right">${rp(sjsTotal)}</td></tr>` : `<tr><td>${esc(i.desc || 'Jasa pengiriman')}</td><td>${esc(i.ref)}</td><td class="right">${rp(i.amount)}</td></tr>`}
       <tr><td colspan="2">PPN ${((S.tax && S.tax.ppnRate) || 1.1)}%</td><td class="right">${rp(i.ppnAmt || 0)}</td></tr>
       <tr><td colspan="2"><strong>TOTAL TAGIHAN</strong></td><td class="right"><strong>${rp(i.total || i.amount)}</strong></td></tr>
       <tr><td colspan="2">PPh 23 ${((S.tax && S.tax.pph23Rate) || 2)}% (dipotong pemotong)</td><td class="right">(${rp(i.pph23Amt || 0)})</td></tr>
       <tr><td colspan="2"><strong>Dibayar Bersih</strong></td><td class="right"><strong>${rp((i.total || i.amount) - (i.pph23Amt || 0))}</strong></td></tr></table>
+      ${sjs.length ? `<div class="sj-title" style="font-size:11pt;margin-top:14px">LAMPIRAN — RINCIAN SURAT JALAN</div>
+      <table class="sj-table"><tr><th>No SJ</th><th>No SI</th><th>Toko Tujuan</th><th>Tanggal Kirim</th><th class="right">Ongkos</th></tr>
+      ${sjs.map(s => `<tr><td>${esc(s.no)}</td><td>${esc(sjSI(s) || '-')}</td><td>${esc(s.dest || '-')}</td><td>${fmtDate(s.date)}</td><td class="right">${rp(Number(s.ongkos) || 0)}</td></tr>`).join('')}
+      <tr><td colspan="4"><strong>TOTAL</strong></td><td class="right"><strong>${rp(sjsTotal)}</strong></td></tr></table>` : ''}
       <p style="font-size:9pt;margin-top:10px">Terbilang: <em>${terbilang(i.total || i.amount)} Rupiah</em>. Mohon pembayaran sebelum jatuh tempo.</p>
+      ${(i.total || i.amount) > 5000000 ? '<p style="font-size:9pt;margin-top:6px"><strong>Catatan: Total tagihan di atas Rp 5.000.000 — wajib materai.</strong></p>' : ''}
       ${(() => { const bank = find('cashAccounts', i.bankAccId) || S.cashAccounts.find(a => a.type === 'bank' && a.rekening); return bank ? `<p style="font-size:10pt;margin-top:6px">Pembayaran melalui: <strong>${esc(bank.name)}</strong>${bank.rekening ? '<br>No. Rekening: <strong>' + esc(bank.rekening) + '</strong>' : ''}<br>a.n. ${esc(bank.holder || c.name)}</p>` : ''; })()}
       <div class="sj-sign"><div class="box">Hormat Kami<div class="line">${esc(c.name)}</div></div>
       <div class="box">Tanda Terima<div class="line">(        )</div></div></div></div>`;
