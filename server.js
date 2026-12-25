@@ -531,6 +531,56 @@ function statusTerkirim43() {
   persist();
 }
 
+/* ---------- PERBAIKAN REKONSILIASI (1x, keputusan final Bos 25 Des 2026) ----------
+   HANYA 4 perubahan yang diperintahkan Bos, dicocokkan berdasarkan No persis:
+   1. SJ-20261216-039.ref -> SI00221296   (sebelumnya kosong)
+   2. SJ-20261216-041.ref -> SI00221843   (sebelumnya SI00222098)
+   3. SJ-20261203-011.ref -> SI00224233   (sebelumnya SI00226987)
+      + INV-20261203-022.ref typo SI0024233 -> SI00224233
+   4. INV-20261203-023: amount & total 4.500.000 -> 4.200.000 (tarif final customer),
+      PPh 23 dihitung ulang 2% x 4.200.000 = 84.000. Ongkos SJ-20261216-052 TIDAK disentuh.
+   TIDAK membuat/menghapus record, TIDAK mengubah field/data lain.
+   Guard: nilai lama diverifikasi dulu; bila sudah benar, dilewati. Audit Log 1 baris.
+   Jalan sekali (flag fix_rekon_25des_done), restart tidak mengulang. */
+function fixRekon25Des() {
+  if (state.fix_rekon_25des_done) return;
+  const changes = [];
+  let applied = 0;
+  const linkSI = (no, si) => {
+    const s = state.sj.find(x => x.no === no);
+    if (!s) { changes.push(no + ' tidak ditemukan (dilewati)'); return; }
+    if (s.ref === si) { changes.push(no + ' sudah ' + si); return; }
+    const old = s.ref || '(kosong)';
+    s.ref = si; applied++;
+    changes.push(no + '.ref ' + old + ' -> ' + si);
+  };
+  linkSI('SJ-20261216-039', 'SI00221296');
+  linkSI('SJ-20261216-041', 'SI00221843');
+  linkSI('SJ-20261203-011', 'SI00224233');
+  const i22 = state.invoices.find(x => x.no === 'INV-20261203-022');
+  if (i22 && String(i22.ref || '').includes('SI0024233')) {
+    const old = i22.ref;
+    i22.ref = String(i22.ref).split('SI0024233').join('SI00224233'); applied++;
+    changes.push('INV-20261203-022.ref ' + old + ' -> ' + i22.ref);
+  }
+  const i23 = state.invoices.find(x => x.no === 'INV-20261203-023');
+  if (i23 && Number(i23.amount) === 4500000) {
+    const rate = (state.tax && Number(state.tax.pph23Rate)) || 2;
+    const oldPph = i23.pph23Amt || 0;
+    i23.amount = 4200000;
+    i23.total = 4200000 + (Number(i23.ppnAmt) || 0);
+    i23.pph23Amt = i23.pph23 ? Math.round(4200000 * rate / 100) : 0; applied++;
+    changes.push('INV-20261203-023 amount/total 4500000 -> ' + i23.amount + '/' + i23.total + ', PPh23 ' + oldPph + ' -> ' + i23.pph23Amt);
+  }
+  state.fix_rekon_25des_done = true;
+  if (applied) {
+    if (!Array.isArray(state.statusLog)) state.statusLog = [];
+    state.statusLog.push({ id: 'slog_rekon25_' + Date.now(), ts: new Date().toISOString(), user: 'Admin Utama (keputusan final Bos 25 Des 2026)', action: 'fix-rekonsiliasi', ref: '3 SJ + 2 invoice', reason: 'Perbaikan rekonsiliasi atas perintah Bos: ' + changes.join('; ') + '. Selain itu tidak ada data yang diubah.' });
+  }
+  persist();
+  console.log('Perbaikan rekonsiliasi 25 Des (1x, ' + applied + ' perubahan): ' + changes.join(' | '));
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -544,7 +594,7 @@ function statusTerkirim43() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -555,7 +605,7 @@ function statusTerkirim43() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
