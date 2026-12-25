@@ -34,8 +34,100 @@
   /* ---------- toast / modal ---------- */
   let toastT;
   function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.className = 'toast', 2600); }
-  function modal(title, html, onOpen) { $('#modalTitle').textContent = title; $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); if (onOpen) onOpen(); }
-  function closeModal() { $('#modal').classList.add('hidden'); }
+  /* ---------- Riwayat navigasi SPA untuk tombol Kembali (HP/PWA Android) ----------
+     Setiap pindah halaman & buka popup dicatat ke history browser (pushState).
+     popstate menggerakkan UI: tutup popup dulu, lalu mundur halaman sampai Dashboard.
+     Tidak logout / reload / ulang login; filter (TBL) & scroll dipertahankan. */
+  const HB = {
+    inited: false, silent: false, entries: [], cur: 0,
+    closeTimer: null, pendingNav: null, lastExitBack: 0,
+    scrollEl() { return $('#view'); },
+    top() { return this.entries[this.cur - 1] || null; },
+    saveScroll() { const t = this.top(); const el = this.scrollEl(); if (t && t.type === 'page' && el) t.scroll = el.scrollTop; },
+    init() {
+      if (this.inited) return; this.inited = true;
+      history.replaceState({ d: 0 }, '');                 /* batas keluar (d=0) */
+      this.entries = [{ type: 'page', view: CUR, scroll: 0 }];
+      this.cur = 1;
+      history.pushState({ d: 1 }, '');                    /* halaman dasar (d=1) */
+      window.addEventListener('popstate', (e) => this.onPop(e));
+    },
+    pushLayer(layer) {
+      this.entries.length = this.cur;                     /* buang entri maju, sesuai perilaku browser */
+      this.entries.push(layer);
+      this.cur = this.entries.length;
+      history.pushState({ d: this.cur }, '');
+    },
+    recordPage(v) {
+      const t = this.top();
+      if (t && t.type === 'page' && t.view === v) return; /* halaman sama dibuka ulang: jangan dobel catat */
+      this.saveScroll();
+      for (let i = this.cur - 1; i >= 0 && this.entries[i].type === 'popup'; i--) this.entries[i].dismissed = true;
+      rawCloseModal(); closeDrawerUI();
+      this.pushLayer({ type: 'page', view: v, scroll: 0 });
+    },
+    openPopup(layer) {
+      if (this.closeTimer) { clearTimeout(this.closeTimer); this.closeTimer = null; }
+      const t = this.top();
+      if (t && t.type === 'popup') { this.entries[this.cur - 1] = layer; history.replaceState({ d: this.cur }, ''); return; } /* popup->popup: ganti, bukan tumpuk */
+      this.saveScroll();
+      this.pushLayer(layer);
+    },
+    userClose() {
+      const t = this.top();
+      if (!t || t.type !== 'popup') return;
+      if (this.closeTimer) clearTimeout(this.closeTimer);
+      this.closeTimer = setTimeout(() => { this.closeTimer = null; history.back(); }, 0); /* deferred agar popup->popup bisa batal */
+    },
+    applyDepth(d) {
+      this.cur = d;
+      const layer = this.entries[d - 1];
+      if (!layer) return;
+      if (layer.type === 'popup' && layer.dismissed) { history.back(); return; } /* popup yang sudah ditutup navigasi: lewati */
+      let pi = d - 1; while (pi >= 0 && this.entries[pi].type !== 'page') pi--;
+      const page = pi >= 0 ? this.entries[pi] : null;
+      this.silent = true;
+      try {
+        if (layer.type === 'page') {
+          rawCloseModal(); closeDrawerUI();
+          if (CUR !== layer.view) renderView(layer.view);
+          const el = this.scrollEl(); if (el) el.scrollTop = layer.scroll || 0;
+        } else {
+          if (page && CUR !== page.view) { renderView(page.view); const el = this.scrollEl(); if (el) el.scrollTop = page.scroll || 0; }
+          if (layer.reopen) layer.reopen();
+        }
+      } finally { this.silent = false; }
+    },
+    onPop(e) {
+      if (!this.inited) return;
+      const d = (e.state && typeof e.state.d === 'number') ? e.state.d : 0;
+      if (d <= 0) { this.handleExit(); return; }
+      this.applyDepth(d);
+      if (this.pendingNav) { const v = this.pendingNav; this.pendingNav = null; go(v); }
+    },
+    handleExit() {
+      const now = Date.now();
+      if (now - this.lastExitBack < 2000) { history.back(); return; } /* tekan kedua dalam 2 detik: baru keluar */
+      this.lastExitBack = now;
+      toast('Tekan Kembali sekali lagi untuk keluar');
+      this.cur = 1;
+      history.pushState({ d: 1 }, '');
+      this.applyDepth(1);
+    }
+  };
+  function rawModal(title, html, onOpen) { $('#modalTitle').textContent = title; $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); if (onOpen) onOpen(); }
+  function rawCloseModal() { $('#modal').classList.add('hidden'); }
+  function closeDrawerUI() { $('.sidebar')?.classList.remove('open'); closeScrim(); }
+  function closeDrawer() { closeDrawerUI(); if (HB.inited && !HB.silent) HB.userClose(); }
+  function navTo(v) { const sb = $('.sidebar'); if (sb && sb.classList.contains('open')) { HB.pendingNav = v; closeDrawer(); } else go(v); }
+  function modal(title, html, onOpen) {
+    rawModal(title, html, onOpen);
+    if (HB.inited && !HB.silent) HB.openPopup({ type: 'popup', kind: 'modal', reopen: () => rawModal(title, html, onOpen) });
+  }
+  function closeModal() {
+    rawCloseModal();
+    if (HB.inited && !HB.silent) HB.userClose();
+  }
   $('#modalClose').onclick = closeModal;
   $('#modal').onclick = (e) => { if (e.target.id === 'modal') closeModal(); };
 
@@ -54,6 +146,7 @@
     $('#login').classList.add('hidden'); $('#shell').classList.remove('hidden');
     $('#userTag').textContent = USER.name; $('#roleTag').textContent = roleLabel(USER.role);
     buildNav(); go(navFor(USER)[0] ? navFor(USER)[0][0] : 'dashboard');
+    HB.init();
   }
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#btnLogout')) DB.logout(); });
   function openPinForm() {
@@ -161,7 +254,7 @@
       html += '</div></div>';
     });
     $('#nav').innerHTML = html;
-    $$('#nav .nav-item[data-v]').forEach(n => n.onclick = () => go(n.dataset.v));
+    $$('#nav .nav-item[data-v]').forEach(n => n.onclick = () => navTo(n.dataset.v));
     $$('#nav .nav-sec-head').forEach(h => h.onclick = () => {
       const id = h.parentElement.dataset.cat;
       NAV_OPEN = NAV_OPEN === id ? null : id;
@@ -184,6 +277,10 @@
   function go(v) {
     if (USER && USER.active === false) { DB.logout(); return; }
     if (!canView(v)) { toast('Anda tidak punya akses', true); const first = navFor(USER)[0]; v = first ? first[0] : 'dashboard'; if (!canView(v)) { $('#view').innerHTML = '<div class="empty">Tidak ada akses. Hubungi Admin 1.</div>'; return; } }
+    if (HB.inited && !HB.silent) HB.recordPage(v);
+    renderView(v);
+  }
+  function renderView(v) {
     CUR = v;
     liveDestroy();
     NAV_OPEN = (NAV_CATS.find(c => c.ids.includes(v)) || {}).id || null;
@@ -201,7 +298,11 @@
   }
   $('#btnMenu').onclick = () => {
     const sb = $('.sidebar');
-    if (window.matchMedia('(max-width:900px)').matches) { sb.classList.toggle('open'); if (sb.classList.contains('open')) makeScrim(); else closeScrim(); }
+    if (window.matchMedia('(max-width:900px)').matches) {
+      sb.classList.toggle('open');
+      if (sb.classList.contains('open')) { makeScrim(); if (HB.inited && !HB.silent) HB.openPopup({ type: 'popup', kind: 'drawer', reopen: () => { $('.sidebar').classList.add('open'); makeScrim(); } }); }
+      else closeDrawer();
+    }
     else $('.shell').classList.toggle('side-collapsed');
   };
   /* Refresh: shimmer 500ms lalu data tampil lagi */
@@ -215,7 +316,7 @@
     r.style.width = r.style.height = sz + 'px'; r.style.left = (e.clientX - rect.left - sz / 2) + 'px'; r.style.top = (e.clientY - rect.top - sz / 2) + 'px';
     t.appendChild(r); setTimeout(() => r.remove(), 550);
   });
-  function makeScrim() { if (!$('.scrim')) { const d = document.createElement('div'); d.className = 'scrim'; d.onclick = () => { $('.sidebar').classList.remove('open'); closeScrim(); }; $('.shell').appendChild(d); } }
+  function makeScrim() { if (!$('.scrim')) { const d = document.createElement('div'); d.className = 'scrim'; d.onclick = () => closeDrawer(); $('.shell').appendChild(d); } }
   function closeScrim() { $('.scrim')?.remove(); }
   /* HP: geser kiri pada sidebar untuk menutup menu */
   (() => {
