@@ -51,12 +51,14 @@ const seed = () => ({
   ],
   cashTx: [], audits: [], statusLog: [], finance: { modal: 0, kasAwal: 0 }, stock: [],
   tax: { pph23Rate: 2, ppnRate: 1.1, defaultPungut: true, pkp: false },
+  chatEnabled: true,         // saklar chat pelanggan-driver (default ON; diatur Owner/Admin di Pengaturan)
   counters: { order: 1, dispatch: 1, sj: 1, invoice: 1, expense: 1, stock: 1, payment: 1, asset: 1, debt: 1, cash: 1, audit: 1 },
   session: null
 });
 
 let state = seed();
 let mediaMeta = [];          // [{id,sjId,momen,kind,ts,mime,uploadedBy}]
+let chats = {};              // sjId -> [{id,sjId,from,name,text,ts,readBy[]}]  (chat pelanggan-driver-kantor)
 let sessions = {};           // token -> userId
 const loginFails = {};       // v59: batas percobaan PIN salah (key -> {n, until})
 let rev = 0;
@@ -87,8 +89,8 @@ function persist() {
   clearTimeout(persistT);
   persistT = setTimeout(async () => {
     try {
-      if (SB_MODE) { await sbSaveRow('main', state, rev); await sbSaveRow('sessions', sessions, 0); }
-      else { fileWrite('state.json', { state, rev }); fileWrite('sessions.json', sessions); }
+      if (SB_MODE) { await sbSaveRow('main', state, rev); await sbSaveRow('sessions', sessions, 0); await sbSaveRow('chats', chats, 0); }
+      else { fileWrite('state.json', { state, rev }); fileWrite('sessions.json', sessions); fileWrite('chats.json', chats); }
     } catch (e) { console.error('Gagal menyimpan:', e.message); }
   }, 400);
 }
@@ -152,6 +154,61 @@ function canAccessMedia(user, meta) {
 }
 /* Kode lacak publik acak per SJ (resi berurutan tidak bisa ditebak). */
 function ensureTrackTokens() { let changed = false; state.sj.forEach(s => { if (!s.trackToken) { s.trackToken = crypto.randomBytes(9).toString('hex'); changed = true; } }); return changed; }
+
+/* ---------- CHAT pelanggan-driver-kantor (per Surat Jalan) ---------- */
+/* Sensor nomor HP Indonesia SEBELUM disimpan: 08xxx / +628xxx / 628xxx, boleh dipisah
+   spasi/strip/titik/kurung, termasuk angka terpisah-pisah. Diganti bintang-bintang. */
+function censorPhones(text) {
+  let hit = false;
+  const src = String(text == null ? '' : text);
+  const re = /(?<!\d)(\+?62|0)([\s.\-()]*)8((?:[\s.\-()]*\d){7,13})/g;
+  const out = src.replace(re, (m, pre, sep, rest) => {
+    const digits = (pre + '8' + rest).replace(/\D/g, '');
+    if (digits.length >= 10 && digits.length <= 15) { hit = true; return '*'.repeat(Math.min(digits.length, 14)); }
+    return m;
+  });
+  return { text: out, censored: hit };
+}
+const chatLockedStatus = (st) => st === 'selesai' || st === 'batal'; // Terkirim/Selesai/Dibatalkan -> terkunci
+const chatEnabledNow = () => state.chatEnabled !== false;
+const sjByTokenAny = (token) => state.sj.find(x => x.trackToken === token); // termasuk batal (riwayat tetap dibaca)
+function sjDriverName(s) { const u = s && s.driverId ? state.users.find(x => x.id === s.driverId) : null; return (u && u.name) || (s && s.driverName) || 'Driver'; }
+function sjCustomerName(s) { const c = s && s.customerId ? state.customers.find(x => x.id === s.customerId) : null; return (c && c.name) || 'Pelanggan'; }
+/* Nomor WA kantor dari Pengaturan (company.phone), dinormalkan ke 62xxx. already-public di website. */
+function officeWaNumber() {
+  const raw = String((state.company && state.company.phone) || '').replace(/\D/g, '');
+  if (!raw) return '';
+  if (raw.startsWith('62')) return raw;
+  if (raw.startsWith('0')) return '62' + raw.slice(1);
+  return raw;
+}
+/* Identitas pengirim chat: pelanggan (via token lacak, tanpa login) / driver / kantor (admin/owner/staff). */
+function chatIdentity(req, url, body) {
+  const token = String((body && body.token) || url.searchParams.get('token') || '').trim();
+  if (token) {
+    const s = sjByTokenAny(token);
+    if (!s) return { error: [404, 'Kode lacak tidak ditemukan'] };
+    return { role: 'pelanggan', sj: s, user: null };
+  }
+  const user = authUser(req);
+  if (!user) return { error: [401, 'Belum login'] };
+  const sjId = String((body && body.sjId) || url.searchParams.get('sjId') || '').trim();
+  const s = state.sj.find(x => x.id === sjId);
+  if (!s) return { error: [404, 'Surat jalan tidak ditemukan'] };
+  if (user.role === 'driver') {
+    if (s.driverId !== user.id) return { error: [403, 'Ini bukan penugasan Anda'] };
+    return { role: 'driver', sj: s, user };
+  }
+  if (user.role === 'admin' || user.role === 'owner' || user.role === 'staff') return { role: 'kantor', sj: s, user };
+  return { error: [403, 'Tidak berhak mengakses chat ini'] };
+}
+const chatListOf = (sjId) => (chats[sjId] = chats[sjId] || []);
+function chatUnreadFor(role, sjId) { return chatListOf(sjId).filter(m => m.from !== role && !(m.readBy || []).includes(role)).length; }
+/* Catatan Aktivitas (server-side, hanya Owner/Admin yang melihat): chat dimulai & pesan kena sensor. */
+function logChatActivity(action, sj, who, reason) {
+  if (!Array.isArray(state.statusLog)) state.statusLog = [];
+  state.statusLog.push({ id: 'act_chat_' + Math.random().toString(36).slice(2, 10), ts: new Date().toISOString(), userId: who.id || 'pelanggan', user: who.name || 'Pelanggan', kind: 'activity', action, coll: 'chat', collLabel: 'Chat', ref: sj.no || sj.id, before: null, after: null, reason: reason || '' });
+}
 
 /* ---------- state untuk klien (PIN tidak pernah dikirim; driver tanpa data keuangan) ---------- */
 function clientState(user) {
@@ -306,7 +363,7 @@ function mergeState(incoming, user, deviceId) {
     /* Owner: menulis semua modul operasional + master (pelanggan/armada/ekspedisi).
        TIDAK boleh mengubah Pengaturan (users/company/tax/finance/destinations). Hapus master dijaga guardMasterDeletions. */
     out = Object.assign({}, state);
-    const allow = new Set(['statusLog', 'customers', 'vehicles', 'users']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
+    const allow = new Set(['statusLog', 'customers', 'vehicles', 'users', 'chatEnabled']); Object.values(PERM_COLLECTIONS).forEach(cs => cs.forEach(c => allow.add(c)));
     for (const c of allow) if (c in inc) out[c] = inc[c];
   } else if (user.role === 'staff') {
     /* Admin Terbatas (Karim): operasional penuh. DITOLAK di server: hutang, tarif rute,
@@ -407,6 +464,13 @@ function mergeState(incoming, user, deviceId) {
   guardMasterDeletions(state, out, user);
   guardUserProtection(state, out, user);
   logPrivActivity(state, out, user);
+  /* Catatan Aktivitas chat dihasilkan SERVER (chat-dimulai / sensor-nomor) — klien tidak menulisnya,
+     jadi pertahankan dari state lama agar tidak terhapus saat klien PUT state yang basi. */
+  if (Array.isArray(state.statusLog)) {
+    const outLog = (out.statusLog = out.statusLog || []);
+    const ids = new Set(outLog.map(l => l.id));
+    state.statusLog.forEach(l => { if (l && l.coll === 'chat' && !ids.has(l.id)) outLog.push(l); });
+  }
   out.counters = maxCounters(state.counters, inc.counters);
   out.session = null;
   return out;
@@ -441,6 +505,58 @@ async function handleApi(req, res, url) {
     if (!s) return send(res, 404, { ok: false, error: 'Kode lacak tidak ditemukan' });
     const d = s.dispatchId ? state.dispatches.find(x => x.id === s.dispatchId) : null;
     return send(res, 200, { ok: true, no: s.no, status: s.status, origin: s.origin, dest: s.dest, date: s.date, positions: state.positions[s.id] || [], dispatchWhen: (d && d.when) || s.date, confirmAt: (d && d.confirmAt) || null, tibaAt: s.tibaAt || null, doneAt: s.doneAt || null });
+  }
+
+  /* ---- CHAT pelanggan-driver-kantor (per Surat Jalan) ----
+     Pelanggan memakai token lacak (tanpa login); driver/kantor memakai sesi login.
+     Nomor HP driver TIDAK pernah dikirim ke pelanggan; pesan disensor nomor HP sebelum disimpan. */
+  if (p === '/api/chat/messages' && req.method === 'GET') {
+    const id = chatIdentity(req, url, null);
+    if (id.error) return send(res, id.error[0], { ok: false, error: id.error[1] });
+    const s = id.sj;
+    const counterpart = id.role === 'pelanggan' ? sjDriverName(s) : sjCustomerName(s);
+    return send(res, 200, { ok: true, sjId: s.id, no: s.no, status: s.status, locked: chatLockedStatus(s.status), chatEnabled: chatEnabledNow(), myRole: id.role, counterpart, officeWa: officeWaNumber(), officeName: (state.company && state.company.name) || 'Kantor', messages: chatListOf(s.id) });
+  }
+
+  if (p === '/api/chat/send' && req.method === 'POST') {
+    const b = JSON.parse((await readBody(req)).toString() || '{}');
+    const id = chatIdentity(req, url, b);
+    if (id.error) return send(res, id.error[0], { ok: false, error: id.error[1] });
+    const s = id.sj;
+    if (!chatEnabledNow()) return send(res, 403, { ok: false, error: 'Chat pelanggan-driver sedang dinonaktifkan oleh kantor.' });
+    if (chatLockedStatus(s.status)) return send(res, 403, { ok: false, error: 'Pengiriman sudah ' + (s.status === 'batal' ? 'dibatalkan' : 'selesai/terkirim') + '. Chat terkunci — riwayat tetap bisa dibaca.' });
+    let text = String(b.text || '').trim();
+    if (!text) return send(res, 400, { ok: false, error: 'Pesan tidak boleh kosong' });
+    if (text.length > 1000) text = text.slice(0, 1000);
+    const wasEmpty = chatListOf(s.id).length === 0;
+    const c = censorPhones(text);
+    const name = id.role === 'pelanggan' ? sjCustomerName(s) : id.role === 'driver' ? (id.user.name || 'Driver') : 'Kantor';
+    const msg = { id: 'msg_' + crypto.randomBytes(6).toString('hex'), sjId: s.id, from: id.role, name, text: c.text, ts: new Date().toISOString(), readBy: [id.role] };
+    chatListOf(s.id).push(msg);
+    const who = { id: id.user ? id.user.id : 'pelanggan', name };
+    if (wasEmpty) logChatActivity('chat-dimulai', s, who, 'Chat pelanggan-driver dimulai untuk ' + (s.no || s.id));
+    if (c.censored) logChatActivity('sensor-nomor', s, who, 'Nomor HP disensor otomatis pada pesan chat ' + (s.no || s.id));
+    persist(); broadcast({ type: 'chat', sjId: s.id });
+    return send(res, 200, { ok: true, message: msg, censored: c.censored });
+  }
+
+  if (p === '/api/chat/read' && req.method === 'POST') {
+    const b = JSON.parse((await readBody(req)).toString() || '{}');
+    const id = chatIdentity(req, url, b);
+    if (id.error) return send(res, id.error[0], { ok: false, error: id.error[1] });
+    let n = 0; chatListOf(id.sj.id).forEach(m => { m.readBy = m.readBy || []; if (!m.readBy.includes(id.role)) { m.readBy.push(id.role); n++; } });
+    if (n) { persist(); broadcast({ type: 'chat', sjId: id.sj.id }); }
+    return send(res, 200, { ok: true, marked: n });
+  }
+
+  if (p === '/api/chat/unread' && req.method === 'GET') {
+    if (!user) return send(res, 401, { ok: false, error: 'Belum login' });
+    const role = user.role === 'driver' ? 'driver' : (user.role === 'admin' || user.role === 'owner' || user.role === 'staff') ? 'kantor' : null;
+    if (!role) return send(res, 403, { ok: false, error: 'Tidak berhak' });
+    const sjs = user.role === 'driver' ? state.sj.filter(s => s.driverId === user.id) : state.sj;
+    const counts = {}; let total = 0;
+    sjs.forEach(s => { const n = chatUnreadFor(role, s.id); if (n) { counts[s.id] = n; total += n; } });
+    return send(res, 200, { ok: true, counts, total });
   }
 
   if (p === '/api/state' && req.method === 'GET') {
@@ -830,6 +946,8 @@ function migrateRevokeKarim() {
       if (row && row.data) { state = row.data; rev = Number(row.rev) || 0; }
       const srow = await sbLoadRow('sessions');
       if (srow && srow.data) sessions = srow.data;
+      const crow = await sbLoadRow('chats');
+      if (crow && crow.data) chats = crow.data;
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
@@ -842,6 +960,7 @@ function migrateRevokeKarim() {
     const s = fileRead('state.json', null);
     if (s && s.state) { state = s.state; rev = Number(s.rev) || 0; }
     sessions = fileRead('sessions.json', {});
+    chats = fileRead('chats.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
     migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim();

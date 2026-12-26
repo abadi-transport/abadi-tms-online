@@ -115,8 +115,8 @@
       this.applyDepth(1);
     }
   };
-  function rawModal(title, html, onOpen) { $('#modalTitle').textContent = title; $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); if (onOpen) onOpen(); }
-  function rawCloseModal() { $('#modal').classList.add('hidden'); }
+  function rawModal(title, html, onOpen) { clearChatTimer(); $('#gpsWarn')?.classList.add('hidden'); $('#modalTitle').textContent = title; $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); if (onOpen) onOpen(); }
+  function rawCloseModal() { clearChatTimer(); chatSjId = null; $('#modal').classList.add('hidden'); if (gpsWarnMsg) { const el = $('#gpsWarn'); if (el) { el.textContent = gpsWarnMsg; el.classList.remove('hidden'); } } }
   function closeDrawerUI() { $('.sidebar')?.classList.remove('open'); closeScrim(); }
   function closeDrawer() { closeDrawerUI(); if (HB.inited && !HB.silent) HB.userClose(); }
   function navTo(v) { const sb = $('.sidebar'); if (sb && sb.classList.contains('open')) { HB.pendingNav = v; closeDrawer(); } else go(v); }
@@ -331,7 +331,7 @@
     view.innerHTML = `<div class="page-head"><h1 class="page-title">${esc(label)}</h1><div class="breadcrumb">${esc(crumb)}</div></div>` + (VIEWS[v] ? VIEWS[v]() : '<div class="empty">Tidak tersedia</div>');
     view.classList.remove('v-anim'); void view.offsetWidth; view.classList.add('v-anim');
     if (VIEWS[v + '_bind']) VIEWS[v + '_bind']();
-    checkDriverNotify(); startAutoGPS();
+    checkDriverNotify(); startAutoGPS(); refreshChatBadges(false);
   }
   $('#btnMenu').onclick = () => {
     const sb = $('.sidebar');
@@ -1174,7 +1174,8 @@
           ${d.status === 'pending' ? `<button class="btn btn-sm btn-navy" data-accept="${d.id}">Konfirmasi Pesanan</button>` : ''}
           ${d.status === 'diterima' ? `<button class="btn btn-sm" data-muat="${d.id}">Mulai Muat</button>` : ''}
           ${d.status === 'muat' && sj ? `<button class="btn btn-sm" data-bongkar="${sj.id}">Bongkar + Upload</button>` : ''}
-          ${sj ? `<button class="btn btn-sm" data-track="${sj.id}">Update Posisi</button>
+          ${sj ? `<button class="btn btn-sm btn-orange" data-chat="${sj.id}">💬 Chat<span class="chat-badge" data-chatbadge="${sj.id}" style="display:none"></span></button>
+                  <button class="btn btn-sm" data-track="${sj.id}">Update Posisi</button>
                   <button class="btn btn-sm" data-media="${sj.id}">Foto/Video Muat-Bongkar</button>
                   <button class="btn btn-sm btn-navy" data-washare="${sj.id}">💬 Bagikan Posisi (WA)</button>
                   <button class="btn btn-sm btn-orange" data-walive="${sj.id}">📍 Kirim Lokasi Terkini (WA)</button>` : ''}
@@ -1206,6 +1207,7 @@
     $$('#view [data-bongkar]').forEach(b => b.onclick = () => { const sj = find('sj', b.dataset.bongkar); const d = find('dispatches', sj.dispatchId); if (!guard(d)) return; if (!confirm('Yakin menandai Sampai Tujuan? Status ini tidak bisa dibatalkan sendiri.')) return; d.status = 'bongkar'; sj.status = 'tiba'; sj.tibaAt = new Date().toISOString(); advanceOrder(find('orders', d.orderId), 'tiba'); save(); mediaForm(sj.id); });
     $$('#view [data-track]').forEach(b => b.onclick = () => positionForm(b.dataset.track));
     $$('#view [data-media]').forEach(b => b.onclick = () => mediaForm(b.dataset.media));
+    $$('#view [data-chat]').forEach(b => b.onclick = () => chatForm(b.dataset.chat));
     $$('#view [data-washare]').forEach(b => b.onclick = () => waSharePos(b.dataset.washare));
     $$('#view [data-walive]').forEach(b => b.onclick = () => {
       const sjId = b.dataset.walive;
@@ -1329,6 +1331,7 @@
         ${!isDriver() ? `<button class="btn btn-sm" id="dPrintO">Cetak+Ongkos</button><button class="btn btn-sm" id="dPdfO">⬇ PDF+Ongkos</button>` : ''}
         <button class="btn btn-sm" id="dMedia">Foto/Video (${media.length})</button>
         <button class="btn btn-sm" id="dTrack">Update Posisi</button>
+        <button class="btn btn-sm btn-orange" id="dChat">💬 Chat</button>
         <button class="btn btn-sm btn-navy" id="dWa">💬 Bagikan Posisi (WA)</button>
         ${canView('invoices') ? `<button class="btn btn-sm" id="dInv">→ Invoice</button>` : ''}
         ${!isDriver() ? `<button class="btn btn-sm btn-orange" id="dCorrect">🛠 Koreksi Status</button>` : ''}
@@ -1339,6 +1342,7 @@
       $('#dPdfO') && ($('#dPdfO').onclick = () => { closeModal(); downloadSJ(id, true); });
       $('#dMedia').onclick = () => { closeModal(); mediaForm(id); };
       $('#dTrack').onclick = () => { closeModal(); positionForm(id); };
+      $('#dChat').onclick = () => { closeModal(); chatForm(id); };
       $('#dWa').onclick = () => waSharePos(id);
       $('#dInv') && ($('#dInv').onclick = () => { closeModal(); invoiceForm({ customerId: s.customerId, sjIds: [s.id], date: s.date }); });
       $('#dCorrect') && ($('#dCorrect').onclick = () => { closeModal(); sjCorrectForm(s); });
@@ -1719,15 +1723,89 @@
     }
   }
 
+  /* ===================== CHAT PELANGGAN-DRIVER-KANTOR (Tahap 3) ===================== */
+  let chatTimer = null, chatSjId = null, chatMeta = null, chatMsgs = [], chatLastTotal = -1;
+  function clearChatTimer() { if (chatTimer) { clearInterval(chatTimer); chatTimer = null; } }
+  const DRIVER_QUICK = ['Siap, dalam perjalanan', 'Sudah dekat', 'Sudah sampai lokasi', 'Mohon ditunggu'];
+  const OFFICE_QUICK = ['Baik, kami bantu pantau', 'Mohon ditunggu', 'Sudah kami proses'];
+  const chatRole = () => isDriver() ? 'driver' : 'kantor';
+  async function chatForm(sjId) {
+    clearChatTimer(); chatSjId = sjId; chatMsgs = []; chatMeta = null;
+    const s = find('sj', sjId); if (!s) return toast('Surat jalan tidak ditemukan', true);
+    const quick = isDriver() ? DRIVER_QUICK : OFFICE_QUICK;
+    const warn = isDriver() ? '<div class="chat-warn">⚠ Jangan mengetik saat berkendara.</div>' : '';
+    modal('Chat — ' + s.no, `
+      <div class="chat-wrap">
+        <div class="chat-subhead"><strong id="chatCounterpart">…</strong> <span class="muted" id="chatStatus"></span></div>
+        ${warn}
+        <div class="chat-body" id="chatBody"><div class="chat-empty">Memuat pesan…</div></div>
+        <div id="chatNote"></div>
+        <div class="chat-quick" id="chatQuick">${quick.map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+        <div class="chat-input"><input id="chatText" placeholder="Tulis pesan…" maxlength="1000" autocomplete="off"><button class="btn btn-orange btn-sm" id="chatSend" type="button">Kirim</button></div>
+      </div>`, () => {
+      $$('#modalBody [data-q]').forEach(b => b.onclick = () => chatSend(b.dataset.q));
+      $('#chatSend').onclick = () => chatSend($('#chatText').value);
+      $('#chatText').addEventListener('keydown', e => { if (e.key === 'Enter') chatSend($('#chatText').value); });
+      chatRefresh(true);
+      chatTimer = setInterval(() => chatRefresh(false), 3000);
+    });
+  }
+  async function chatRefresh(markRead) {
+    if (!chatSjId || !$('#chatBody')) return;
+    try {
+      const d = await DB.chatMessages(chatSjId);
+      chatMeta = d;
+      $('#chatCounterpart') && ($('#chatCounterpart').textContent = d.counterpart || 'Pelanggan');
+      $('#chatStatus') && ($('#chatStatus').textContent = '· ' + ((STATUS.sj[d.status] || [d.status])[0]));
+      const changed = JSON.stringify(d.messages) !== JSON.stringify(chatMsgs);
+      chatMsgs = d.messages || [];
+      renderChatBody();
+      const locked = d.locked || !d.chatEnabled;
+      $('#chatNote') && ($('#chatNote').innerHTML = locked ? `<div class="chat-note">${!d.chatEnabled ? 'Chat sedang dinonaktifkan oleh kantor.' : 'Pengiriman sudah selesai/dibatalkan — chat terkunci. Riwayat tetap bisa dibaca.'}</div>` : '');
+      if ($('#chatText')) { $('#chatText').disabled = locked; $('#chatSend').disabled = locked; $('#chatQuick').style.display = locked ? 'none' : 'flex'; $('#chatText').placeholder = locked ? 'Chat terkunci' : 'Tulis pesan…'; }
+      if (markRead || changed) { try { await DB.chatRead(chatSjId); } catch {} refreshChatBadges(false); }
+    } catch (e) {}
+  }
+  function renderChatBody() {
+    const body = $('#chatBody'); if (!body) return;
+    const me = chatRole();
+    if (!chatMsgs.length) { body.innerHTML = '<div class="chat-empty">Belum ada pesan. Mulai percakapan dengan pesan cepat di bawah.</div>'; return; }
+    body.innerHTML = chatMsgs.map(m => {
+      const mine = m.from === me;
+      const sender = mine ? '' : `<div class="chat-sender">${esc(m.from === 'kantor' ? 'Kantor' : (m.name || ''))}</div>`;
+      return `<div class="chat-msg ${mine ? 'chat-mine' : 'chat-theirs'}">${sender}${esc(m.text)}<div class="chat-meta">${new Date(m.ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div></div>`;
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+  }
+  async function chatSend(text) {
+    text = String(text || '').trim(); if (!text || !chatSjId) return;
+    if (chatMeta && (chatMeta.locked || !chatMeta.chatEnabled)) return;
+    $('#chatText') && ($('#chatText').value = '');
+    try { await DB.chatSend(chatSjId, text); await chatRefresh(false); }
+    catch (e) { toast(e.message || 'Gagal mengirim', true); }
+  }
+  /* Badge belum dibaca + notifikasi bunyi/getar saat ada pesan masuk baru. */
+  async function refreshChatBadges(notify) {
+    if (!USER) return;
+    try {
+      const d = await DB.chatUnread();
+      const counts = d.counts || {};
+      $$('[data-chatbadge]').forEach(el => { const n = counts[el.dataset.chatbadge] || 0; el.textContent = n ? n : ''; el.style.display = n ? 'inline-flex' : 'none'; });
+      const total = d.total || 0;
+      if (notify && chatLastTotal >= 0 && total > chatLastTotal) { beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); toast('💬 Pesan chat baru masuk'); }
+      chatLastTotal = total;
+    } catch (e) {}
+  }
+
   /* ===================== GPS OTOMATIS DRIVER (v62: ala ojek online) ===================== */
-  let gpsWatch = null, gpsSjId = null, gpsErrShown = false, gpsPoorShown = false, gpsLastSend = 0, wakeLock = null;
+  let gpsWatch = null, gpsSjId = null, gpsErrShown = false, gpsPoorShown = false, gpsLastSend = 0, wakeLock = null, gpsWarnMsg = '';
   function distM(a, b) { const R = 6371000, dLa = (b.lat - a.lat) * Math.PI / 180, dLo = (b.lng - a.lng) * Math.PI / 180; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
   async function requestWakeLock() { try { if ('wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); } } catch (e) {} }
   function releaseWakeLock() { if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; } }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && gpsWatch !== null) requestWakeLock(); });
   /* Peringatan GPS menetap di layar driver (bukan toast sesaat) */
-  function setGpsWarn(msg) { const el = $('#gpsWarn'); if (el) { el.textContent = msg; el.classList.remove('hidden'); } }
-  function clearGpsWarn() { const el = $('#gpsWarn'); if (el) el.classList.add('hidden'); }
+  function setGpsWarn(msg) { gpsWarnMsg = msg; const el = $('#gpsWarn'); if (el && $('#modal').classList.contains('hidden')) { el.textContent = msg; el.classList.remove('hidden'); } }
+  function clearGpsWarn() { gpsWarnMsg = ''; const el = $('#gpsWarn'); if (el) el.classList.add('hidden'); }
   function startAutoGPS() {
     if (!isDriver() || !navigator.geolocation) return;
     const active = S.sj.find(s => s.driverId === USER.id && s.status === 'jalan');
@@ -2762,7 +2840,7 @@
   VIEWS.piutang_bind = () => {};
   /* ===== Catatan Aktivitas (v58) — HANYA Owner. Siapa/kapan/data apa/nilai sebelum & sesudah.
      Log dihasilkan SERVER (tahan utak-atik); klien tidak bisa menulis/menghapus. ===== */
-  const ACT_BADGE = { tambah: '<span class="badge b-done">＋ Tambah</span>', edit: '<span class="badge b-prog">✎ Edit</span>', batal: '<span class="badge b-cancel">⛔ Batal</span>', hapus: '<span class="badge b-cancel">🗑 Hapus</span>', 'terima-pembayaran': '<span class="badge b-lunas">💰 Terima Pembayaran</span>', 'reset-pin': '<span class="badge b-wait">🔑 Reset PIN</span>', 'edit-user': '<span class="badge b-prog">✎ Edit Pengguna</span>', 'tambah-user': '<span class="badge b-done">＋ Tambah Pengguna</span>', 'hapus-user': '<span class="badge b-cancel">🗑 Hapus Pengguna</span>', nonaktifkan: '<span class="badge b-cancel">⛔ Nonaktifkan</span>', aktifkan: '<span class="badge b-done">✅ Aktifkan</span>' };
+  const ACT_BADGE = { tambah: '<span class="badge b-done">＋ Tambah</span>', edit: '<span class="badge b-prog">✎ Edit</span>', batal: '<span class="badge b-cancel">⛔ Batal</span>', hapus: '<span class="badge b-cancel">🗑 Hapus</span>', 'terima-pembayaran': '<span class="badge b-lunas">💰 Terima Pembayaran</span>', 'reset-pin': '<span class="badge b-wait">🔑 Reset PIN</span>', 'edit-user': '<span class="badge b-prog">✎ Edit Pengguna</span>', 'tambah-user': '<span class="badge b-done">＋ Tambah Pengguna</span>', 'hapus-user': '<span class="badge b-cancel">🗑 Hapus Pengguna</span>', nonaktifkan: '<span class="badge b-cancel">⛔ Nonaktifkan</span>', aktifkan: '<span class="badge b-done">✅ Aktifkan</span>', 'chat-dimulai': '<span class="badge b-prog">💬 Chat Dimulai</span>', 'sensor-nomor': '<span class="badge b-wait">🛡 Sensor Nomor</span>' };
   /* v59: Catatan Aktivitas bahasa manusia — hanya field yang berubah, bukan JSON mentah. */
   const ACT_FIELD = { name: 'Nama', status: 'Status', amount: 'Nilai', total: 'Total', phone: 'HP', note: 'Uraian', category: 'Kategori', date: 'Tanggal', dest: 'Tujuan', origin: 'Asal', active: 'Status Akun', pin: 'PIN', role: 'Peran', username: 'Nama Akun', ongkos: 'Ongkos', creditor: 'Kreditur', principal: 'Pokok Pinjaman', paid: 'Sudah Dibayar', plate: 'Plat', sjId: 'Trip/SJ', jenis: 'Jenis Beban', cancelReason: 'Alasan Batal', company: 'Perusahaan', address: 'Alamat', npwp: 'NPWP', price: 'Ongkos Standar', qty: 'Berat', armada: 'Armada', customerId: 'Pelanggan', driverName: 'Driver', due: 'Jatuh Tempo' };
   const ACT_SKIP = new Set(['id', 'no', 'createdBy', 'createdByName', 'createdAt', 'cancelledBy', 'cancelledAt', 'unlockReason', 'unlockBy', 'unlockAt', 'batal']);
@@ -2788,7 +2866,7 @@
     const logs = (S.statusLog || []).filter(l => l.kind === 'activity').slice().reverse();
     return `<div class="toolbar"><div class="pill">Catatan Aktivitas — ${logs.length} perubahan tercatat</div><div class="spacer"></div><div class="pill muted">Dicatat otomatis oleh server · hanya Owner</div></div>
     <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Data</th><th>Sebelum</th><th>Sesudah</th><th>Alasan</th></tr></thead>
-    <tbody>${logs.map(l => { const ch = actChanged(l); const bCell = l.action === 'reset-pin' ? 'PIN: ••••' : (l.before == null ? '<span class="muted">(baru)</span>' : actSide(l.before, l.coll, ch)); const aCell = l.action === 'reset-pin' ? 'PIN: •••• (direset)' : (l.after == null ? '<span class="muted">(dihapus)</span>' : actSide(l.after, l.coll, ch)); return `<tr class="rise"><td>${new Date(l.ts).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(l.user)}</td><td>${ACT_BADGE[l.action] || esc(l.action)}</td><td><strong>${esc(l.collLabel || l.coll)}</strong><br><span class="muted">${esc(l.ref)}</span></td><td>${bCell}</td><td>${aCell}</td><td><div class="clamp2">${esc(l.reason || '-')}</div></td></tr>`; }).join('') || '<tr><td colspan="7"><div class="empty">Belum ada aktivitas tercatat.</div></td></tr>'}</tbody></table></div>`;
+    <tbody>${logs.map(l => { const ch = actChanged(l); const isChat = l.coll === 'chat'; const bCell = isChat ? '<span class="muted">—</span>' : l.action === 'reset-pin' ? 'PIN: ••••' : (l.before == null ? '<span class="muted">(baru)</span>' : actSide(l.before, l.coll, ch)); const aCell = isChat ? '<span class="muted">—</span>' : l.action === 'reset-pin' ? 'PIN: •••• (direset)' : (l.after == null ? '<span class="muted">(dihapus)</span>' : actSide(l.after, l.coll, ch)); return `<tr class="rise"><td>${new Date(l.ts).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(l.user)}</td><td>${ACT_BADGE[l.action] || esc(l.action)}</td><td><strong>${esc(l.collLabel || l.coll)}</strong><br><span class="muted">${esc(l.ref)}</span></td><td>${bCell}</td><td>${aCell}</td><td><div class="clamp2">${esc(l.reason || '-')}</div></td></tr>`; }).join('') || '<tr><td colspan="7"><div class="empty">Belum ada aktivitas tercatat.</div></td></tr>'}</tbody></table></div>`;
   };
   VIEWS.activity_bind = () => {};
   async function printReport() {
@@ -3063,6 +3141,10 @@
         <div class="grid g2"><div class="field"><label>Telepon</label><input id="c_phone" value="${esc(S.company.phone)}"></div>
         <div class="field"><label>Website</label><input id="c_web" value="${esc(S.company.website)}"></div></div>
         <button class="btn btn-navy btn-sm" id="saveCo">Simpan Perusahaan</button></div>
+      ${(isAdmin() || isOwner()) ? `<div class="card"><div class="section-title">Chat Pelanggan-Driver</div>
+        <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="chatEnabled" style="width:auto" ${S.chatEnabled !== false ? 'checked' : ''}> <strong>Aktifkan chat pelanggan-driver</strong></label>
+        <p class="muted" style="margin-top:8px">Bila ON, pelanggan dapat mengirim pesan ke driver lewat halaman lacak (tanpa login), dan driver/kantor dapat membalas. Nomor HP otomatis disensor. Bila OFF, chat terkunci untuk semua pengiriman (riwayat tetap dibaca). Default: ON.</p>
+        <div class="pill" style="margin-top:8px;border-color:${S.chatEnabled !== false ? 'var(--ok)' : 'var(--bad)'};color:${S.chatEnabled !== false ? 'var(--ok)' : 'var(--bad)'}">Status saat ini: ${S.chatEnabled !== false ? 'ON (aktif)' : 'OFF (nonaktif)'}</div></div>` : ''}
       ${isAdmin() ? `<div class="card"><div class="section-title">Pengguna &amp; Hak Akses</div>
         <div class="tbl-wrap gf-wrap gf-scroll-all"><table class="gf-table users-table"><thead><tr><th>Nama</th><th>Peran</th><th>HP</th><th>Plat</th><th>Aksi</th></tr></thead>
         <tbody>${S.users.map(u => `<tr><td><strong>${esc(u.name)}</strong>${u.active === false ? ' <span class="badge b-cancel">NONAKTIF</span>' : ''}${u.role === 'staff' ? `<span class="sub-info">${(u.perms || []).length} modul diizinkan</span>` : ''}</td><td><span class="badge ${u.role === 'admin' || u.role === 'owner' ? 'b-prog' : u.role === 'staff' ? 'b-wait' : 'b-done'}">${roleLabel(u.role)}</span></td><td>${esc(u.phone || '-')}</td><td>${esc(vehPlate(u.vehicleId) || u.plate || '-')}</td><td><div class="row-actions">${u.role === 'driver' ? `<button class="btn btn-sm" data-dedit="${u.id}">Edit Data</button>` : ''}${(u.role === 'owner' || u.role === 'admin' || u.role === 'staff') ? `<button class="btn btn-sm btn-orange" data-uedit="${u.id}">Edit</button>` : ''}${u.role === 'staff' ? `<button class="btn btn-sm" data-perm="${u.id}">Izin</button>` : ''}${u.id !== USER.id && u.role !== 'admin' && u.role !== 'owner' ? `<button class="btn btn-sm ${u.active === false ? 'btn-navy' : 'btn-orange'}" data-utoggle="${u.id}">${u.active === false ? '✅ Aktifkan' : '⛔ Nonaktifkan'}</button><button class="btn btn-sm btn-danger" data-udel="${u.id}">Hapus</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>
@@ -3103,6 +3185,7 @@
       <p class="muted" style="margin-top:10px">Data tersimpan terpusat di server dan tersinkron otomatis ke semua perangkat. Export JSON hanya untuk cadangan (backup). Aplikasi dapat di-install dari menu browser (Tambah ke Layar Utama / Install).</p></div>`;
   VIEWS.settings_bind = () => {
     $('#saveCo').onclick = () => { S.company = { name: $('#c_name').value, npwp: $('#c_npwp').value, address: $('#c_addr').value, phone: $('#c_phone').value, website: $('#c_web').value }; save(); toast('Perusahaan disimpan'); };
+    $('#chatEnabled') && ($('#chatEnabled').onchange = (e) => { S.chatEnabled = e.target.checked; save(); toast(S.chatEnabled ? 'Chat pelanggan-driver diaktifkan (ON)' : 'Chat pelanggan-driver dinonaktifkan (OFF)'); go('settings'); });
     $('#saveTax').onclick = () => { S.tax = { pph23Rate: Number($('#t_pph').value) || 2, ppnRate: Number($('#t_ppn').value) || 1.1, defaultPungut: $('#t_def').checked, pkp: $('#t_pkp').checked }; save(); toast('Pengaturan pajak disimpan'); };
     $('#saveFin').onclick = () => { S.finance = { modal: Number($('#fin_modal').value) || 0, kasAwal: Number($('#fin_kas').value) || 0 }; save(); toast('Modal & kas awal disimpan'); };
     $('#uAdd').onclick = () => { const n = $('#u_name').value.trim(); if (!n) return toast('Nama wajib diisi', true); const role = $('#u_role').value; const u = { id: rid('u'), name: n, role, username: n.toLowerCase().replace(/\s/g, ''), pin: $('#u_pin').value || '0000', phone: $('#u_phone').value.trim() }; if (role === 'staff') u.perms = ['orders', 'dispatch', 'sj', 'tracking', 'routes', 'invoices', 'payments']; S.users.push(u); save(); go('settings'); toast(role === 'staff' ? 'Admin Terbatas ditambahkan — akses operasional (tanpa keuangan/pengaturan)' : role === 'admin' ? 'Admin Utama ditambahkan — akses penuh' : role === 'owner' ? 'Owner ditambahkan — akses penuh kecuali Pengaturan' : 'Driver ditambahkan'); };
@@ -3416,4 +3499,13 @@
     go(CUR);
   });
   window.addEventListener('sync-error', (e) => toast('Gagal menyimpan ke server: ' + e.detail, true));
+
+  /* chat real-time: SSE 'chat' -> segarkan jendela chat terbuka + badge + notifikasi bunyi/getar */
+  window.addEventListener('chat-update', (e) => {
+    if (!USER) return;
+    if (chatSjId && e.detail && e.detail.sjId === chatSjId) chatRefresh(false);
+    refreshChatBadges(true);
+  });
+  /* fallback poll badge chat (bila SSE terlewat) — bunyi hanya saat unread bertambah */
+  setInterval(() => { if (USER && !$('#shell').classList.contains('hidden')) refreshChatBadges(true); }, 6000);
 })();

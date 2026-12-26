@@ -54,6 +54,33 @@
   .backbar { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
   .backbar button { background:#fff; color:var(--navy); border:1px solid var(--line); padding:8px 14px; border-radius:8px; font-weight:600; }
   .btn-follow { position:absolute; right:10px; bottom:10px; z-index:1001; background:#1E3A5F; color:#fff; border:none; border-radius:20px; padding:8px 14px; font-size:13px; font-weight:600; box-shadow:0 2px 8px rgba(0,0,0,.3); cursor:pointer; }
+  /* ---- Chat pelanggan-driver (Tahap 2) ---- */
+  .chat-overlay { position:fixed; inset:0; background:rgba(10,20,35,.45); z-index:2000; display:flex; align-items:flex-end; justify-content:center; }
+  .chat-panel { background:#fff; width:100%; max-width:480px; height:82vh; max-height:640px; border-radius:16px 16px 0 0; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 -4px 24px rgba(0,0,0,.25); animation:chatUp .22s ease; }
+  @media (min-width:640px){ .chat-overlay{ align-items:center; } .chat-panel{ border-radius:16px; height:600px; } }
+  @keyframes chatUp { from{ transform:translateY(24px); opacity:.4; } to{ transform:translateY(0); opacity:1; } }
+  .chat-head { background:var(--navy); color:#fff; padding:12px 14px; display:flex; align-items:center; gap:10px; }
+  .chat-head .chat-ava { width:36px; height:36px; border-radius:50%; background:var(--orange); display:flex; align-items:center; justify-content:center; font-size:18px; flex:0 0 auto; }
+  .chat-head .chat-tt { flex:1; min-width:0; } .chat-head .chat-name { font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chat-head .chat-sub { font-size:11.5px; opacity:.85; }
+  .chat-x { background:transparent; border:0; color:#fff; font-size:20px; padding:4px 8px; cursor:pointer; }
+  .chat-body { flex:1; overflow-y:auto; padding:14px; background:#f4f6f9; display:flex; flex-direction:column; gap:8px; }
+  .chat-msg { max-width:80%; padding:8px 12px; border-radius:12px; font-size:14px; line-height:1.35; word-wrap:break-word; }
+  .chat-msg .chat-meta { font-size:10.5px; opacity:.7; margin-top:3px; }
+  .chat-mine { align-self:flex-end; background:var(--navy); color:#fff; border-bottom-right-radius:3px; }
+  .chat-theirs { align-self:flex-start; background:#fff; border:1px solid var(--line); color:#1c2733; border-bottom-left-radius:3px; }
+  .chat-theirs .chat-sender { font-size:11px; font-weight:700; color:var(--orange); margin-bottom:2px; }
+  .chat-empty { text-align:center; color:#68788a; font-size:13px; margin:auto; padding:20px; }
+  .chat-note { background:#FFF4E5; color:#A05A00; border:1px solid #F0C36D; border-radius:8px; padding:8px 10px; font-size:12.5px; margin:0 14px 8px; }
+  .chat-quick { display:flex; flex-wrap:wrap; gap:6px; padding:8px 14px 0; }
+  .chat-quick button { background:#fff; color:var(--navy); border:1px solid var(--line); border-radius:16px; padding:6px 12px; font-size:12.5px; font-weight:600; cursor:pointer; }
+  .chat-quick button:active { background:#e8f1fb; }
+  .chat-input { display:flex; gap:8px; padding:10px 14px; border-top:1px solid var(--line); background:#fff; }
+  .chat-input input { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:20px; font-size:14px; }
+  .chat-input button { background:var(--orange); border-radius:20px; padding:10px 16px; }
+  .chat-input button:disabled, .chat-input input:disabled { opacity:.5; cursor:not-allowed; }
+  .chat-foot { padding:8px 14px 12px; background:#fff; }
+  .chat-foot button.wa { width:100%; background:#25d366; }
 </style>
 </head>
 <body>
@@ -74,6 +101,7 @@
   <div id="out"></div>
   <p class="muted" style="text-align:center">Halaman ini menyegarkan posisi otomatis tiap 8 detik. <a href="./">← Kembali ke aplikasi</a></p>
 </div>
+<div id="chatRoot"></div>
 <script src="js/vendor/leaflet.js?v=62"></script>
 <script src="js/live-track.js?v=62"></script>
 <script>
@@ -176,6 +204,75 @@ function shareWA() {
   window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
 }
 
+/* ---- Chat pelanggan-driver (Tahap 2): jendela chat, polling 3 dtk, pesan cepat, WA kantor ---- */
+const QUICK = ['Sudah sampai mana?', 'Saya sudah di lokasi', 'Bongkar di gudang belakang', 'Tolong hubungi saya'];
+let chatTimer = null, chatMeta = null, chatMsgs = [], chatOpen = false;
+function fmtChatTime(ts) { return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); }
+async function fetchChat() { const r = await fetch('/api/chat/messages?token=' + encodeURIComponent(current)); const d = await r.json(); if (!d.ok) throw new Error(d.error || 'gagal'); return d; }
+async function openChat() {
+  if (!current) return;
+  chatOpen = true;
+  $('#chatRoot').innerHTML = `<div class="chat-overlay" id="chatOverlay">
+    <div class="chat-panel">
+      <div class="chat-head">
+        <div class="chat-ava">🚚</div>
+        <div class="chat-tt"><div class="chat-name" id="chatName">Driver</div><div class="chat-sub" id="chatSub">Memuat…</div></div>
+        <button class="chat-x" id="chatX" type="button" aria-label="Tutup">✕</button>
+      </div>
+      <div class="chat-body" id="chatBody"><div class="chat-empty">Memuat pesan…</div></div>
+      <div id="chatNote"></div>
+      <div class="chat-quick" id="chatQuick"></div>
+      <div class="chat-input"><input id="chatText" placeholder="Tulis pesan…" autocomplete="off" maxlength="1000"><button id="chatSend" type="button">Kirim</button></div>
+      <div class="chat-foot"><button class="wa" id="chatWa" type="button">📞 Hubungi Kantor (WhatsApp)</button></div>
+    </div>
+  </div>`;
+  $('#chatX').onclick = closeChat;
+  $('#chatOverlay').onclick = (e) => { if (e.target.id === 'chatOverlay') closeChat(); };
+  $('#chatSend').onclick = () => sendChat($('#chatText').value);
+  $('#chatText').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat($('#chatText').value); });
+  $('#chatWa').onclick = () => { if (chatMeta && chatMeta.officeWa) window.open('https://wa.me/' + chatMeta.officeWa + '?text=' + encodeURIComponent('Halo Kantor ATN, saya pelanggan pengiriman ' + (chatMeta.no || '') + '. '), '_blank'); };
+  $('#chatQuick').innerHTML = QUICK.map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+  document.querySelectorAll('#chatQuick [data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
+  try { const d = await fetchChat(); applyChat(d); markRead(); } catch { $('#chatBody').innerHTML = '<div class="chat-empty">Gagal memuat chat. Periksa internet Anda.</div>'; }
+  startChatPoll();
+}
+function applyChat(d) {
+  chatMeta = d; chatMsgs = d.messages || [];
+  $('#chatName').textContent = d.counterpart || 'Driver';
+  $('#chatSub').textContent = (d.no || '') + ' · ' + ((STATUS[d.status] || [d.status])[0]);
+  renderChatBody();
+  const locked = d.locked || !d.chatEnabled;
+  $('#chatNote').innerHTML = locked ? `<div class="chat-note">${!d.chatEnabled ? 'Chat sedang dinonaktifkan oleh kantor.' : 'Pengiriman sudah selesai/dibatalkan — chat terkunci. Riwayat tetap bisa dibaca.'}</div>` : '';
+  $('#chatText').disabled = locked; $('#chatSend').disabled = locked;
+  $('#chatQuick').style.display = locked ? 'none' : 'flex';
+  $('#chatText').placeholder = locked ? 'Chat terkunci' : 'Tulis pesan…';
+}
+function renderChatBody() {
+  const body = $('#chatBody'); if (!body) return;
+  if (!chatMsgs.length) { body.innerHTML = '<div class="chat-empty">Belum ada pesan. Sapa driver dengan pesan cepat di bawah 👇</div>'; return; }
+  body.innerHTML = chatMsgs.map(m => {
+    const mine = m.from === 'pelanggan';
+    const sender = mine ? '' : `<div class="chat-sender">${esc(m.from === 'kantor' ? 'Kantor' : (m.name || 'Driver'))}</div>`;
+    return `<div class="chat-msg ${mine ? 'chat-mine' : 'chat-theirs'}">${sender}${esc(m.text)}<div class="chat-meta">${fmtChatTime(m.ts)}</div></div>`;
+  }).join('');
+  body.scrollTop = body.scrollHeight;
+}
+async function sendChat(text) {
+  text = String(text || '').trim(); if (!text || !current) return;
+  if (chatMeta && (chatMeta.locked || !chatMeta.chatEnabled)) return;
+  $('#chatText').value = '';
+  try {
+    const r = await fetch('/api/chat/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: current, text }) });
+    const d = await r.json(); if (!d.ok) { alert(d.error || 'Gagal mengirim'); return; }
+    await refreshChat();
+  } catch { alert('Gagal mengirim. Periksa internet Anda.'); }
+}
+async function refreshChat() { try { const d = await fetchChat(); const changed = JSON.stringify(d.messages) !== JSON.stringify(chatMsgs) || (chatMeta && (d.locked !== chatMeta.locked || d.chatEnabled !== chatMeta.chatEnabled)); applyChat(d); if (changed) markRead(); } catch {} }
+async function markRead() { try { await fetch('/api/chat/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: current }) }); } catch {} }
+function startChatPoll() { stopChatPoll(); chatTimer = setInterval(() => { if (chatOpen && current) refreshChat(); }, 3000); }
+function stopChatPoll() { if (chatTimer) clearInterval(chatTimer); chatTimer = null; }
+function closeChat() { chatOpen = false; stopChatPoll(); $('#chatRoot').innerHTML = ''; }
+
 async function track(no) {
   $('#err').textContent = '';
   try {
@@ -198,12 +295,14 @@ async function track(no) {
         <div id="map" style="margin-top:12px"></div>
         <div id="posInfo" style="margin-top:10px"></div>
         <div class="btns">
+          <button id="chatBtn">💬 Chat Driver</button>
           <button class="wa" id="waBtn">💬 Bagikan via WhatsApp</button>
           <button id="bigMap">🗺 Buka Peta Besar</button>
         </div>
         <p class="pulse">● LIVE — posisi GPS driver menyegarkan otomatis tiap 8 detik, truk bergerak mengikuti perjalanan</p>
       </div>`;
       $('#waBtn').onclick = shareWA;
+      $('#chatBtn').onclick = openChat;
       $('#bigMap').onclick = () => { const p = (lastData.positions || []).slice(-1)[0]; if (p) window.open('https://www.openstreetmap.org/?mlat=' + p.lat + '&mlon=' + p.lng + '#map=15/' + p.lat + '/' + p.lng, '_blank'); else window.open('https://www.openstreetmap.org/', '_blank'); };
     } else {
       $('#stBadge').className = 'badge ' + st[1]; $('#stBadge').textContent = st[0];

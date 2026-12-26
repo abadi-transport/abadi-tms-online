@@ -68,6 +68,8 @@ const DB = (() => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       /* v61: server mencabut sesi pengguna ini (PIN ganti / dicabut) -> langsung ke halaman login. */
       if (m.type === 'force-logout') { if (m.uid === state.session) location.reload(); return; }
+      /* chat pelanggan-driver-kantor: beri tahu app agar segarkan badge / jendela chat */
+      if (m.type === 'chat') { window.dispatchEvent(new CustomEvent('chat-update', { detail: { sjId: m.sjId } })); return; }
       if (m.type !== 'update' || m.origin === clientId) return;
       try { const d = await api('/api/state'); if (d.ok) { applyState(d.state); rev = d.rev; window.dispatchEvent(new CustomEvent('remote-update')); } } catch {}
     };
@@ -104,5 +106,11 @@ const DB = (() => {
     const d = await api('/api/state'); if (d.ok) { applyState(d.state); rev = d.rev; }
   }
 
-  return { get, save, nextNo, init, login, logout, changePin, putMedia, getMedia, delMedia, listMedia, exportAll, importAll };
+  /* ---- chat pelanggan-driver-kantor (per Surat Jalan; driver/kantor via sesi) ---- */
+  async function chatMessages(sjId) { return api('/api/chat/messages?sjId=' + encodeURIComponent(sjId)); }
+  async function chatSend(sjId, text) { return api('/api/chat/send', 'POST', { sjId, text }); }
+  async function chatRead(sjId) { return api('/api/chat/read', 'POST', { sjId }); }
+  async function chatUnread() { return api('/api/chat/unread'); }
+
+  return { get, save, nextNo, init, login, logout, changePin, putMedia, getMedia, delMedia, listMedia, exportAll, importAll, chatMessages, chatSend, chatRead, chatUnread };
 })();
