@@ -53,6 +53,7 @@
   .lt-stats span { background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px 9px; }
   .backbar { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
   .backbar button { background:#fff; color:var(--navy); border:1px solid var(--line); padding:8px 14px; border-radius:8px; font-weight:600; }
+  .btn-follow { position:absolute; right:10px; bottom:10px; z-index:1001; background:#1E3A5F; color:#fff; border:none; border-radius:20px; padding:8px 14px; font-size:13px; font-weight:600; box-shadow:0 2px 8px rgba(0,0,0,.3); cursor:pointer; }
 </style>
 </head>
 <body>
@@ -79,7 +80,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const STATUS = { jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'], batal:['Dibatalkan','b-wait'] };
-let timer = null, current = '', map = null, layers = null, lastData = null, truck = null, line = null, routeLine = null, lastLL = null, raf = null, firstFit = true, destCoords = null, heading = 0, lastRouteFetch = 0, liveRoute = null;
+let timer = null, current = '', map = null, layers = null, lastData = null, truck = null, line = null, routeLine = null, lastLL = null, raf = null, firstFit = true, destCoords = null, heading = 0, lastRouteFetch = 0, liveRoute = null, follow = true, followBtn = null;
 function bearing(a, b) { const y = Math.sin((b[1] - a[1]) * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180); const x = Math.cos(a[0] * Math.PI / 180) * Math.sin(b[0] * Math.PI / 180) - Math.sin(a[0] * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180) * Math.cos((b[1] - a[1]) * Math.PI / 180); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; }
 function truckIcon(h, stale) { return L.divIcon({ className: '', html: window.LT ? LT.truckHtml(h, stale) : '<div class="map-pin" style="font-size:30px;line-height:38px">🚚</div>', iconSize: [38, 38], iconAnchor: [19, 19] }); }
 function updateRoute() {
@@ -113,7 +114,13 @@ function renderMap(pos) {
     routeLine = L.polyline([], { color: '#004282', weight: 4, dashArray: '8 8', opacity: .7 }).addTo(layers);
     truck = L.marker([-8.65, 116.32], { icon: truckIcon(0, false), zIndexOffset: 1000 }).addTo(layers);
     map.setView([-8.65, 116.32], 9);
-    firstFit = true;
+    firstFit = true; follow = true;
+    /* Tahap 3 #15: berhenti mengikuti saat digeser manual; tombol "Ikuti Truk" */
+    followBtn = document.createElement('button');
+    followBtn.type = 'button'; followBtn.className = 'btn-follow'; followBtn.textContent = '🎯 Ikuti Truk'; followBtn.style.display = 'none';
+    el.style.position = 'relative'; el.appendChild(followBtn);
+    followBtn.onclick = () => { follow = true; followBtn.style.display = 'none'; if (lastLL) map.panTo(lastLL, { animate: true }); };
+    map.on('dragstart', () => { follow = false; if (followBtn) followBtn.style.display = 'block'; });
     if (window.LT && lastData && lastData.dest) LT.geocode(lastData.dest, c => { destCoords = c; updateRoute(); });
   }
   if (!pos.length) return;
@@ -133,7 +140,7 @@ function renderMap(pos) {
   truck.bindPopup('<strong>Posisi terakhir armada</strong><br>' + new Date(last.ts).toLocaleString('id-ID') + '<br>' + esc(last.note || ''));
   lastLL = target;
   if (firstFit) { if (pos.length > 1) map.fitBounds(L.latLngBounds(pos.map(p => [p.lat, p.lng])).pad(0.3)); else map.setView(target, 15); firstFit = false; }
-  else if (!map.getBounds().pad(-0.25).contains(target)) map.panTo(target, { animate: true });
+  else if (follow && !map.getBounds().pad(-0.25).contains(target)) map.panTo(target, { animate: true });
   if (Date.now() - lastRouteFetch > 30000) { lastRouteFetch = Date.now(); updateRoute(); }
   setTimeout(() => map.invalidateSize(), 100);
 }
