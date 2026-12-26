@@ -793,4 +793,8 @@ input,select,textarea{padding:8px;font-size:13px;min-height:38px;border-radius:7
 @media(max-width:900px){
   .gf-table.tbl-mobile{display:table}
   #view .gf-wrap-mobile{overflow-x:auto;-webkit-overflow-scrolling:touch;max-height:none}
-}
+}/* v62: live tracking ala ojek online */
+.lt-truck{font-size:30px;line-height:38px;text-align:center;transition:transform .8s linear;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.lt-stale{background:#FFF4E5;color:#A05A00;border:1px solid #F0C36D;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;margin-bottom:8px}
+.lt-stats{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px;font-weight:600;color:var(--ink,#1A1A1A)}
+.lt-stats span{background:#fff;border:1px solid var(--line,#E5E7EB);border-radius:8px;padding:4px 9px}

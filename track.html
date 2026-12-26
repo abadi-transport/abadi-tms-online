@@ -47,6 +47,12 @@
   .tl-time { font-size:11.5px; color:#68788a; margin-top:2px; }
   .tl-batal { background:#fbe0e0; color:#b02b2b; border-radius:10px; padding:12px; font-size:13px; margin-top:10px; }
   .tl-title { font-size:13px; font-weight:700; color:var(--navy); margin-top:14px; border-left:3px solid var(--orange); padding-left:8px; }
+  .lt-truck { font-size:30px; line-height:38px; text-align:center; transition:transform .8s linear; filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+  .lt-stale { background:#FFF4E5; color:#A05A00; border:1px solid #F0C36D; border-radius:8px; padding:8px 10px; font-size:13px; font-weight:600; margin:10px 0; }
+  .lt-stats { display:flex; flex-wrap:wrap; gap:8px 12px; font-size:13px; font-weight:600; margin-top:10px; }
+  .lt-stats span { background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px 9px; }
+  .backbar { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .backbar button { background:#fff; color:var(--navy); border:1px solid var(--line); padding:8px 14px; border-radius:8px; font-weight:600; }
 </style>
 </head>
 <body>
@@ -55,6 +61,7 @@
   <p>Lacak Pengiriman Pelanggan — posisi armada diperbarui otomatis oleh GPS driver</p>
 </header>
 <div class="wrap">
+  <div class="backbar"><button id="backBtn" type="button">← Kembali ke aplikasi</button></div>
   <div class="card">
     <label>Kode Lacak Pengiriman</label>
     <div class="row">
@@ -66,13 +73,33 @@
   <div id="out"></div>
   <p class="muted" style="text-align:center">Halaman ini menyegarkan posisi otomatis tiap 8 detik. <a href="./">← Kembali ke aplikasi</a></p>
 </div>
-<script src="js/vendor/leaflet.js?v=31"></script>
+<script src="js/vendor/leaflet.js?v=62"></script>
+<script src="js/live-track.js?v=62"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const STATUS = { jalan:['Dalam Perjalanan','b-prog'], tiba:['Tiba/Bongkar','b-prog'], selesai:['Selesai','b-done'], batal:['Dibatalkan','b-wait'] };
-let timer = null, current = '', map = null, layers = null, lastData = null, truck = null, line = null, lastLL = null, raf = null, firstFit = true;
-
+let timer = null, current = '', map = null, layers = null, lastData = null, truck = null, line = null, routeLine = null, lastLL = null, raf = null, firstFit = true, destCoords = null, heading = 0, lastRouteFetch = 0, liveRoute = null;
+function bearing(a, b) { const y = Math.sin((b[1] - a[1]) * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180); const x = Math.cos(a[0] * Math.PI / 180) * Math.sin(b[0] * Math.PI / 180) - Math.sin(a[0] * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180) * Math.cos((b[1] - a[1]) * Math.PI / 180); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; }
+function truckIcon(h, stale) { return L.divIcon({ className: '', html: window.LT ? LT.truckHtml(h, stale) : '<div class="map-pin" style="font-size:30px;line-height:38px">🚚</div>', iconSize: [38, 38], iconAnchor: [19, 19] }); }
+function updateRoute() {
+  if (!window.LT || !destCoords || !lastData) return;
+  const pos = lastData.positions || []; const last = pos[pos.length - 1]; if (!last) return;
+  LT.route({ lat: last.lat, lng: last.lng }, destCoords, r => { liveRoute = r; if (routeLine) routeLine.setLatLngs(r ? r.latlngs : []); renderLiveInfo(); });
+}
+function renderLiveInfo() {
+  const el = $('#posInfo'); if (!el || !lastData) return;
+  const pos = lastData.positions || []; const last = pos[pos.length - 1];
+  if (!last) { el.innerHTML = '<span class="muted">Belum ada titik posisi dari driver — akan muncul otomatis saat perjalanan berlangsung.</span>'; return; }
+  const stale = (Date.now() - new Date(last.ts).getTime()) > 120000;
+  const speed = (typeof last.speed === 'number' && last.speed >= 0) ? (last.speed * 3.6).toFixed(0) + ' km/j' : '—';
+  let html = '';
+  if (stale) html += '<div class="lt-stale">⚠ GPS driver tidak update sejak ' + LT.fmtClock(last.ts) + ' — bukan live</div>';
+  html += '<div class="lt-stats"><span>🚚 ' + speed + '</span><span>📍 ' + LT.fmtAge(last.ts) + '</span>';
+  if (liveRoute) html += '<span>📏 sisa ' + LT.fmtDist(liveRoute.distance) + '</span><span>⏱ ETA ' + LT.fmtETA(liveRoute.duration) + '</span>';
+  html += '<span>' + (stale ? '<span style="color:#9CA3AF;font-weight:700">● TERPUTUS</span>' : '<span style="color:#1a9d54;font-weight:700">● LIVE</span>') + '</span></div>';
+  el.innerHTML = html;
+}
 function renderMap(pos) {
   const el = $('#map'); if (!el || !window.L) return;
   if (!map) {
@@ -83,26 +110,31 @@ function renderMap(pos) {
     L.control.layers({ '🛰 Satelit': sat, '🗺 Peta Jalan': street }, null, { position: 'topright', collapsed: false }).addTo(map);
     layers = L.layerGroup().addTo(map);
     line = L.polyline([], { color: '#F37226', weight: 5 }).addTo(layers);
-    truck = L.marker([-8.65, 116.32], { icon: L.divIcon({ className: '', html: '<div class="map-pin" style="font-size:30px;line-height:38px">🚚</div>', iconSize: [38, 38], iconAnchor: [19, 19] }), zIndexOffset: 1000 }).addTo(layers);
+    routeLine = L.polyline([], { color: '#004282', weight: 4, dashArray: '8 8', opacity: .7 }).addTo(layers);
+    truck = L.marker([-8.65, 116.32], { icon: truckIcon(0, false), zIndexOffset: 1000 }).addTo(layers);
     map.setView([-8.65, 116.32], 9);
     firstFit = true;
+    if (window.LT && lastData && lastData.dest) LT.geocode(lastData.dest, c => { destCoords = c; updateRoute(); });
   }
   if (!pos.length) return;
-  const ll = pos.map(p => [p.lat, p.lng]);
-  line.setLatLngs(ll);
-  layers.eachLayer(l => { if (l instanceof L.CircleMarker) layers.removeLayer(l); });
-  pos.forEach((p, i) => { if (i < pos.length - 1) L.circleMarker([p.lat, p.lng], { radius: 3, color: '#004282', fillColor: '#fff', fillOpacity: 1, weight: 2 }).addTo(layers); });
   const last = pos[pos.length - 1];
+  const stale = (Date.now() - new Date(last.ts).getTime()) > 120000;
+  if (window.LT) LT.matchTrail(pos, ll => { if (line) line.setLatLngs(ll); });
+  else line.setLatLngs(pos.map(p => [p.lat, p.lng]));
   const target = [last.lat, last.lng];
   const from = lastLL || target;
+  if (typeof last.heading === 'number' && isFinite(last.heading)) heading = last.heading;
+  else if (from[0] !== target[0] || from[1] !== target[1]) heading = bearing(from, target);
   if (raf) cancelAnimationFrame(raf);
   const start = performance.now(), dur = 1200;
   const step = (now) => { const t = Math.min(1, (now - start) / dur); const e = t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t; truck.setLatLng([from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e]); if (t < 1) raf = requestAnimationFrame(step); };
   raf = requestAnimationFrame(step);
+  truck.setIcon(truckIcon(heading, stale));
   truck.bindPopup('<strong>Posisi terakhir armada</strong><br>' + new Date(last.ts).toLocaleString('id-ID') + '<br>' + esc(last.note || ''));
   lastLL = target;
-  if (firstFit) { if (ll.length > 1) map.fitBounds(L.latLngBounds(ll).pad(0.3)); else map.setView(target, 15); firstFit = false; }
+  if (firstFit) { if (pos.length > 1) map.fitBounds(L.latLngBounds(pos.map(p => [p.lat, p.lng])).pad(0.3)); else map.setView(target, 15); firstFit = false; }
   else if (!map.getBounds().pad(-0.25).contains(target)) map.panTo(target, { animate: true });
+  if (Date.now() - lastRouteFetch > 30000) { lastRouteFetch = Date.now(); updateRoute(); }
   setTimeout(() => map.invalidateSize(), 100);
 }
 
@@ -170,9 +202,7 @@ async function track(no) {
       $('#stBadge').className = 'badge ' + st[1]; $('#stBadge').textContent = st[0];
     }
     renderTimeline(d);
-    $('#posInfo').innerHTML = last
-      ? `<span class="muted">Posisi terakhir: <strong>${esc(last.note || '(tanpa catatan)')}</strong> · ${new Date(last.ts).toLocaleString('id-ID')} · ${pos.length} titik terkirim</span>`
-      : '<span class="muted">Belum ada titik posisi dari driver — akan muncul otomatis saat perjalanan berlangsung.</span>';
+    renderLiveInfo();
     renderMap(pos);
     start();
   } catch { $('#err').textContent = 'Gagal terhubung ke server. Periksa internet Anda.'; }
@@ -183,6 +213,11 @@ $('#go').onclick = () => { const v = $('#no').value.trim(); if (v) { if (map) { 
 $('#no').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
 const q = new URLSearchParams(location.search).get('token');
 if (q) { $('#no').value = q; track(q); }
+/* A4: tombol kembali HP kembali ke aplikasi, bukan menutup tab */
+history.replaceState({ track: 1 }, '');
+history.pushState({ track: 2 }, '');
+window.addEventListener('popstate', () => { location.href = './'; });
+$('#backBtn').onclick = () => { location.href = './'; };
 </script>
 </body>
 </html>

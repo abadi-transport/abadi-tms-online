@@ -1616,46 +1616,68 @@
     return map;
   }
 
-  /* ---- Peta LIVE armada (ala Gojek): truk bergerak halus mengikuti GPS, default satelit ---- */
+  /* ---- Peta LIVE armada (ala Gojek, v62): truk halus + berputar, jejak mengikuti jalan (OSRM),
+     sisa jarak/ETA, kecepatan, umur posisi, peringatan basi > 2 menit ---- */
   let LIVE = null, liveTimer = null, TRACK_REFRESH = null;
+  function bearingDeg(a, b) { const y = Math.sin((b[1] - a[1]) * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180); const x = Math.cos(a[0] * Math.PI / 180) * Math.sin(b[0] * Math.PI / 180) - Math.sin(a[0] * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180) * Math.cos((b[1] - a[1]) * Math.PI / 180); return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; }
+  function truckIcon(heading, stale) { return L.divIcon({ className: '', html: window.LT ? LT.truckHtml(heading, stale) : '<div class="map-pin live-truck">🚚</div>', iconSize: [38, 38], iconAnchor: [19, 19] }); }
   function liveInit(el, sjId) {
     liveDestroy();
     if (!window.L || !navigator.onLine) { el.innerHTML = '<div class="map-fallback">Peta live membutuhkan internet.</div>'; return; }
     const map = L.map(el, { scrollWheelZoom: false, zoomControl: true });
     baseLayers(map);
-    const line = L.polyline([], { color: '#F37226', weight: 5 }).addTo(map);
-    const truck = L.marker([-8.65, 116.32], { icon: L.divIcon({ className: '', html: '<div class="map-pin live-truck">🚚</div>', iconSize: [38, 38], iconAnchor: [19, 19] }), zIndexOffset: 1000 }).addTo(map);
+    const trail = L.polyline([], { color: '#F37226', weight: 5 }).addTo(map);          /* jejak dilewati */
+    const routeLine = L.polyline([], { color: '#004282', weight: 4, dashArray: '8 8', opacity: .7 }).addTo(map); /* sisa rute */
+    const truck = L.marker([-8.65, 116.32], { icon: truckIcon(0, false), zIndexOffset: 1000 }).addTo(map);
     map.setView([-8.65, 116.32], 9);
-    LIVE = { map, line, truck, sjId, last: null, raf: null };
+    const s = find('sj', sjId);
+    LIVE = { map, trail, routeLine, truck, sjId, last: null, raf: null, dest: null, route: null, lastRouteFetch: 0, heading: 0 };
+    if (window.LT && s && s.dest) LT.geocode(s.dest, (c) => { if (LIVE && LIVE.sjId === sjId) { LIVE.dest = c; liveRoute(); } });
     setTimeout(() => map.invalidateSize(), 100);
     liveUpdate(true);
     liveTimer = setInterval(() => liveUpdate(false), 5000);
   }
+  function liveRoute() {
+    if (!LIVE || !LIVE.dest || !window.LT) return;
+    const pts = S.positions[LIVE.sjId] || []; const last = pts[pts.length - 1]; if (!last) return;
+    LT.route({ lat: last.lat, lng: last.lng }, LIVE.dest, (r) => { if (!LIVE) return; LIVE.route = r; LIVE.routeLine.setLatLngs(r ? r.latlngs : []); liveInfo(); });
+  }
   function liveUpdate(fit) {
     if (!LIVE || !LIVE.map) return;
     const pts = S.positions[LIVE.sjId] || [];
-    const info = $('#liveInfo');
-    if (!pts.length) { if (info) info.innerHTML = 'Menunggu posisi GPS driver…'; return; }
-    const ll = pts.map(p => [p.lat, p.lng]);
-    LIVE.line.setLatLngs(ll);
+    if (!pts.length) { const info = $('#liveInfo'); if (info) info.innerHTML = 'Menunggu posisi GPS driver…'; return; }
     const last = pts[pts.length - 1];
+    const stale = (Date.now() - new Date(last.ts).getTime()) > 120000;
+    if (window.LT) LT.matchTrail(pts, (ll) => { if (LIVE) LIVE.trail.setLatLngs(ll); });
+    else LIVE.trail.setLatLngs(pts.map(p => [p.lat, p.lng]));
     const target = [last.lat, last.lng];
     const from = LIVE.last || target;
+    if (typeof last.heading === 'number' && isFinite(last.heading)) LIVE.heading = last.heading;
+    else if (from[0] !== target[0] || from[1] !== target[1]) LIVE.heading = bearingDeg(from, target);
     if (LIVE.raf) cancelAnimationFrame(LIVE.raf);
     const start = performance.now(), dur = 1500;
-    const step = (now) => {
-      if (!LIVE) return;
-      const t = Math.min(1, (now - start) / dur);
-      const e = t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
-      LIVE.truck.setLatLng([from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e]);
-      if (t < 1) LIVE.raf = requestAnimationFrame(step);
-    };
+    const step = (now) => { if (!LIVE) return; const t = Math.min(1, (now - start) / dur); const e = t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t; LIVE.truck.setLatLng([from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e]); if (t < 1) LIVE.raf = requestAnimationFrame(step); };
     LIVE.raf = requestAnimationFrame(step);
+    LIVE.truck.setIcon(truckIcon(LIVE.heading, stale));
     LIVE.truck.bindPopup(`<strong>Posisi terakhir</strong><br>${new Date(last.ts).toLocaleString('id-ID')}<br>${esc(last.note || '')}`);
     LIVE.last = target;
-    if (fit) { if (ll.length > 1) LIVE.map.fitBounds(L.latLngBounds(ll).pad(0.3)); else LIVE.map.setView(target, 15); }
+    if (fit) { if (pts.length > 1) LIVE.map.fitBounds(L.latLngBounds(pts.map(p => [p.lat, p.lng])).pad(0.3)); else LIVE.map.setView(target, 15); }
     else if (!LIVE.map.getBounds().pad(-0.25).contains(target)) LIVE.map.panTo(target, { animate: true, duration: 1 });
-    if (info) info.innerHTML = `<strong>${pts.length} titik GPS</strong> · Terakhir: ${new Date(last.ts).toLocaleString('id-ID')} · <span style="color:var(--ok);font-weight:700">● LIVE</span> — posisi bergerak otomatis mengikuti driver`;
+    if (Date.now() - LIVE.lastRouteFetch > 30000) { LIVE.lastRouteFetch = Date.now(); liveRoute(); }
+    liveInfo();
+  }
+  function liveInfo() {
+    const info = $('#liveInfo'); if (!info || !LIVE) return;
+    const pts = S.positions[LIVE.sjId] || []; const last = pts[pts.length - 1];
+    if (!last) { info.innerHTML = 'Menunggu posisi GPS driver…'; return; }
+    const stale = (Date.now() - new Date(last.ts).getTime()) > 120000;
+    const speed = (typeof last.speed === 'number' && last.speed >= 0) ? (last.speed * 3.6).toFixed(0) + ' km/j' : '—';
+    let html = '';
+    if (stale) html += `<div class="lt-stale">⚠ GPS driver tidak update sejak ${window.LT ? LT.fmtClock(last.ts) : new Date(last.ts).toLocaleTimeString('id-ID')} — bukan live</div>`;
+    html += '<div class="lt-stats"><span>🚚 ' + speed + '</span><span>📍 ' + (window.LT ? LT.fmtAge(last.ts) : new Date(last.ts).toLocaleTimeString('id-ID')) + '</span>';
+    if (LIVE.route) html += '<span>📏 sisa ' + LT.fmtDist(LIVE.route.distance) + '</span><span>⏱ ETA ' + LT.fmtETA(LIVE.route.duration) + '</span>';
+    html += '<span>' + (stale ? '<span style="color:#9CA3AF;font-weight:700">● TERPUTUS</span>' : '<span style="color:var(--ok);font-weight:700">● LIVE</span>') + '</span></div>';
+    info.innerHTML = html;
   }
   function liveDestroy() { if (liveTimer) { clearInterval(liveTimer); liveTimer = null; } if (LIVE && LIVE.raf) cancelAnimationFrame(LIVE.raf); if (LIVE && LIVE.map) LIVE.map.remove(); LIVE = null; }
 
@@ -1690,9 +1712,12 @@
     }
   }
 
-  /* ===================== GPS OTOMATIS DRIVER ===================== */
-  let gpsWatch = null, gpsSjId = null, gpsErrShown = false;
+  /* ===================== GPS OTOMATIS DRIVER (v62: ala ojek online) ===================== */
+  let gpsWatch = null, gpsSjId = null, gpsErrShown = false, gpsPoorShown = false, gpsLastSend = 0, wakeLock = null;
   function distM(a, b) { const R = 6371000, dLa = (b.lat - a.lat) * Math.PI / 180, dLo = (b.lng - a.lng) * Math.PI / 180; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+  async function requestWakeLock() { try { if ('wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); } } catch (e) {} }
+  function releaseWakeLock() { if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; } }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && gpsWatch !== null) requestWakeLock(); });
   function startAutoGPS() {
     if (!isDriver() || !navigator.geolocation) return;
     const active = S.sj.find(s => s.driverId === USER.id && s.status === 'jalan');
@@ -1701,21 +1726,32 @@
     if (ld && !lockOk(ld)) { stopAutoGPS(); return; }
     if (gpsWatch !== null && gpsSjId === active.id) return;
     stopAutoGPS();
-    gpsSjId = active.id;
+    gpsSjId = active.id; gpsLastSend = 0; gpsPoorShown = false;
+    requestWakeLock();
     gpsWatch = navigator.geolocation.watchPosition((p) => {
+      const acc = p.coords.accuracy;
+      /* B2: buang titik akurasi > 50 m */
+      if (acc > 50) { if (!gpsPoorShown) { gpsPoorShown = true; toast('Akurasi GPS buruk (>50 m) — titik diabaikan sampai sinyal membaik. Dekati area terbuka.', true); } return; }
+      gpsPoorShown = false;
       const lat = +p.coords.latitude.toFixed(6), lng = +p.coords.longitude.toFixed(6);
       const arr = S.positions[active.id] = S.positions[active.id] || [];
       const last = arr[arr.length - 1];
-      const moved = !last || distM(last, { lat, lng }) > 25;
-      const elapsed = !last || Date.now() - new Date(last.ts).getTime() > 15000;
+      const now = Date.now();
+      /* B2: buang loncatan tidak masuk akal (> ~200 km/jam) */
+      if (last) { const d = distM(last, { lat, lng }); const dt = (now - new Date(last.ts).getTime()) / 1000; if (dt > 0 && d / dt > 55) return; }
+      /* B1: kirim tiap bergerak >= 10 m ATAU tiap 5 detik, mana lebih dulu */
+      const moved = !last || distM(last, { lat, lng }) >= 10;
+      const elapsed = (now - gpsLastSend) >= 5000;
       if (moved || elapsed) {
-        arr.push({ lat, lng, ts: new Date().toISOString(), note: 'GPS otomatis' });
+        arr.push({ lat, lng, ts: new Date().toISOString(), speed: p.coords.speed, heading: p.coords.heading, accuracy: acc, note: 'GPS otomatis' });
         if (arr.length > 500) arr.splice(0, arr.length - 500);
-        save();
+        gpsLastSend = now; save();
       }
-    }, () => { if (!gpsErrShown) { gpsErrShown = true; toast('GPS otomatis gagal — izinkan lokasi di browser, atau pakai Update Posisi manual', true); } }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+    }, (err) => {
+      if (!gpsErrShown) { gpsErrShown = true; toast(err && err.code === 1 ? 'Izin lokasi dimatikan — aktifkan lokasi/GPS di browser agar posisi terkirim otomatis.' : 'GPS otomatis gagal — pakai Update Posisi manual.', true); }
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
   }
-  function stopAutoGPS() { if (gpsWatch !== null) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; gpsSjId = null; } }
+  function stopAutoGPS() { if (gpsWatch !== null) { navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; gpsSjId = null; } releaseWakeLock(); }
 
   /* ===================== BAGIKAN POSISI KE PELANGGAN (WA) ===================== */
   function waSharePos(sjId) {

@@ -1,7 +1,7 @@
 /* Versi ONLINE: service worker caching penuh agar aplikasi memenuhi syarat instal PWA
    (prompt "Install aplikasi" muncul di Chrome/Android seperti versi offline).
    Data API TIDAK pernah di-cache — selalu dari server (real-time). */
-const CACHE = 'asi-online-v61';
+const CACHE = 'asi-online-v62';
 const SHELL = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const SHELL = [
   './js/master-data.js',
   './js/wilayah-data.js',
   './js/wilayah.js',
+  './js/live-track.js',
   './js/app.js',
   './js/vendor/xlsx.full.min.js',
   './js/vendor/jspdf.umd.min.js',
