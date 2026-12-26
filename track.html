@@ -91,12 +91,21 @@
 <div class="wrap">
   <div class="backbar"><button id="backBtn" type="button">← Kembali ke aplikasi</button></div>
   <div class="card">
-    <label>Kode Lacak Pengiriman</label>
+    <label>Kode Lacak / Nomor Surat Jalan</label>
     <div class="row">
-      <input id="no" placeholder="kode acak dari tautan / QR pengirim" autocomplete="off">
+      <input id="no" placeholder="kode acak dari tautan, atau No SJ (mis. SJ-20261210-022)" autocomplete="off">
       <button id="go">Lacak</button>
     </div>
     <div id="err" class="err"></div>
+  </div>
+  <div class="card" id="last4Box" style="display:none">
+    <label>Verifikasi penerima — 4 digit terakhir nomor HP penerima</label>
+    <p class="muted" style="margin-bottom:8px">Untuk keamanan, masukkan 4 digit terakhir nomor HP penerima pengiriman <strong id="l4sj"></strong>.</p>
+    <div class="row">
+      <input id="last4" placeholder="4 digit terakhir HP" inputmode="numeric" maxlength="4" autocomplete="off">
+      <button id="verify4">Verifikasi</button>
+    </div>
+    <div id="err4" class="err"></div>
   </div>
   <div id="out"></div>
   <p class="muted" style="text-align:center">Halaman ini menyegarkan posisi otomatis tiap 8 detik. <a href="./">← Kembali ke aplikasi</a></p>
@@ -273,52 +282,82 @@ function startChatPoll() { stopChatPoll(); chatTimer = setInterval(() => { if (c
 function stopChatPoll() { if (chatTimer) clearInterval(chatTimer); chatTimer = null; }
 function closeChat() { chatOpen = false; stopChatPoll(); $('#chatRoot').innerHTML = ''; }
 
-async function track(no) {
+function renderTrack(d) {
+  const st = STATUS[d.status] || [d.status, 'b-wait'];
+  const pos = d.positions || [];
+  if (!$('#map')) {
+    $('#out').innerHTML = `<div class="card">
+      <span class="badge ${st[1]}" id="stBadge">${st[0]}</span> <strong>${esc(d.no)}</strong>
+      <dl class="kv">
+        <dt>Rute</dt><dd>${esc(d.origin)} → ${esc(d.dest)}</dd>
+        <dt>Tanggal</dt><dd>${esc(d.date || '-')}</dd>
+      </dl>
+      <div class="tl-title">Status Pengiriman</div>
+      <div id="tl"></div>
+      <div id="map" style="margin-top:12px"></div>
+      <div id="posInfo" style="margin-top:10px"></div>
+      <div class="btns">
+        <button id="chatBtn">💬 Chat Driver</button>
+        <button class="wa" id="waBtn">💬 Bagikan via WhatsApp</button>
+        <button id="bigMap">🗺 Buka Peta Besar</button>
+      </div>
+      <p class="pulse">● LIVE — posisi GPS driver menyegarkan otomatis tiap 8 detik, truk bergerak mengikuti perjalanan</p>
+    </div>`;
+    $('#waBtn').onclick = shareWA;
+    $('#chatBtn').onclick = openChat;
+    $('#bigMap').onclick = () => { const p = (lastData.positions || []).slice(-1)[0]; if (p) window.open('https://www.openstreetmap.org/?mlat=' + p.lat + '&mlon=' + p.lng + '#map=15/' + p.lat + '/' + p.lng, '_blank'); else window.open('https://www.openstreetmap.org/', '_blank'); };
+  } else {
+    $('#stBadge').className = 'badge ' + st[1]; $('#stBadge').textContent = st[0];
+  }
+  renderTimeline(d);
+  renderLiveInfo();
+  renderMap(pos);
+  start();
+}
+async function track(token) {
   $('#err').textContent = '';
   try {
-    const r = await fetch('/api/public/track?token=' + encodeURIComponent(no));
+    const r = await fetch('/api/public/track?token=' + encodeURIComponent(token));
     const d = await r.json();
     if (!d.ok) { $('#out').innerHTML = ''; $('#err').textContent = d.error || 'Tidak ditemukan'; stop(); return; }
-    current = no; lastData = d;
-    const st = STATUS[d.status] || [d.status, 'b-wait'];
-    const pos = d.positions || [];
-    const last = pos[pos.length - 1];
-    if (!$('#map')) {
-      $('#out').innerHTML = `<div class="card">
-        <span class="badge ${st[1]}" id="stBadge">${st[0]}</span> <strong>${esc(d.no)}</strong>
-        <dl class="kv">
-          <dt>Rute</dt><dd>${esc(d.origin)} → ${esc(d.dest)}</dd>
-          <dt>Tanggal</dt><dd>${esc(d.date || '-')}</dd>
-        </dl>
-        <div class="tl-title">Status Pengiriman</div>
-        <div id="tl"></div>
-        <div id="map" style="margin-top:12px"></div>
-        <div id="posInfo" style="margin-top:10px"></div>
-        <div class="btns">
-          <button id="chatBtn">💬 Chat Driver</button>
-          <button class="wa" id="waBtn">💬 Bagikan via WhatsApp</button>
-          <button id="bigMap">🗺 Buka Peta Besar</button>
-        </div>
-        <p class="pulse">● LIVE — posisi GPS driver menyegarkan otomatis tiap 8 detik, truk bergerak mengikuti perjalanan</p>
-      </div>`;
-      $('#waBtn').onclick = shareWA;
-      $('#chatBtn').onclick = openChat;
-      $('#bigMap').onclick = () => { const p = (lastData.positions || []).slice(-1)[0]; if (p) window.open('https://www.openstreetmap.org/?mlat=' + p.lat + '&mlon=' + p.lng + '#map=15/' + p.lat + '/' + p.lng, '_blank'); else window.open('https://www.openstreetmap.org/', '_blank'); };
-    } else {
-      $('#stBadge').className = 'badge ' + st[1]; $('#stBadge').textContent = st[0];
-    }
-    renderTimeline(d);
-    renderLiveInfo();
-    renderMap(pos);
-    start();
+    current = d.token || token; lastData = d;
+    renderTrack(d);
   } catch { $('#err').textContent = 'Gagal terhubung ke server. Periksa internet Anda.'; }
+}
+/* v65: lacak pakai No SJ dari website -> minta 4 digit terakhir HP penerima sebelum menampilkan apa pun */
+let pendingSJ = '';
+const looksLikeSJ = (v) => /^SJ/i.test(v) || /-/.test(v);
+function resetMap() { if (map) { map.remove(); map = null; layers = null; truck = null; line = null; routeLine = null; lastLL = null; firstFit = true; } destCoords = null; liveRoute = null; $('#out').innerHTML = ''; stop(); }
+function lookup(v) {
+  $('#err').textContent = ''; $('#err4').textContent = '';
+  if (looksLikeSJ(v)) {
+    pendingSJ = v; $('#l4sj').textContent = v; $('#last4Box').style.display = 'block'; $('#last4').value = ''; $('#out').innerHTML = ''; stop(); setTimeout(() => $('#last4').focus(), 100);
+  } else {
+    $('#last4Box').style.display = 'none'; resetMap(); track(v);
+  }
+}
+async function verifyLast4() {
+  const l4 = $('#last4').value.replace(/\D/g, '');
+  $('#err4').textContent = '';
+  if (l4.length !== 4) { $('#err4').textContent = 'Masukkan 4 digit terakhir nomor HP penerima.'; return; }
+  try {
+    const r = await fetch('/api/public/track?no=' + encodeURIComponent(pendingSJ) + '&last4=' + encodeURIComponent(l4));
+    const d = await r.json();
+    if (!d.ok) { $('#err4').textContent = d.error || 'Data tidak ditemukan'; return; }
+    $('#last4Box').style.display = 'none'; $('#no').value = pendingSJ;
+    current = d.token; lastData = d; resetMap(); renderTrack(d);
+  } catch { $('#err4').textContent = 'Gagal terhubung ke server. Periksa internet Anda.'; }
 }
 function start() { stop(); timer = setInterval(() => current && track(current), 8000); }
 function stop() { if (timer) clearInterval(timer); timer = null; }
-$('#go').onclick = () => { const v = $('#no').value.trim(); if (v) { if (map) { map.remove(); map = null; layers = null; truck = null; line = null; lastLL = null; firstFit = true; } $('#out').innerHTML = ''; track(v); } };
+$('#go').onclick = () => { const v = $('#no').value.trim(); if (v) lookup(v); };
 $('#no').addEventListener('keydown', e => { if (e.key === 'Enter') $('#go').click(); });
-const q = new URLSearchParams(location.search).get('token');
-if (q) { $('#no').value = q; track(q); }
+$('#verify4').onclick = verifyLast4;
+$('#last4').addEventListener('keydown', e => { if (e.key === 'Enter') verifyLast4(); });
+const qs = new URLSearchParams(location.search);
+const qToken = qs.get('token'), qNo = qs.get('no');
+if (qToken) { $('#no').value = qToken; track(qToken); }
+else if (qNo) { $('#no').value = qNo; lookup(qNo); }
 /* A4: tombol kembali HP kembali ke aplikasi, bukan menutup tab */
 history.replaceState({ track: 1 }, '');
 history.pushState({ track: 2 }, '');

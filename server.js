@@ -61,6 +61,7 @@ let mediaMeta = [];          // [{id,sjId,momen,kind,ts,mime,uploadedBy}]
 let chats = {};              // sjId -> [{id,sjId,from,name,text,ts,readBy[]}]  (chat pelanggan-driver-kantor)
 let sessions = {};           // token -> userId
 const loginFails = {};       // v59: batas percobaan PIN salah (key -> {n, until})
+const trackFails = {};       // v65: batas percobaan lacak No SJ + 4 digit salah (key -> {n, until}), 5x -> kunci 15 menit
 let rev = 0;
 const sseClients = new Set();
 
@@ -500,11 +501,33 @@ async function handleApi(req, res, url) {
   // resi berurutan tidak bisa ditebak; data pribadi (nama pelanggan/driver/plat/ref pesanan) TIDAK dikirim.
   if (p === '/api/public/track' && req.method === 'GET') {
     const token = (url.searchParams.get('token') || '').trim();
-    if (!token) return send(res, 400, { ok: false, error: 'Kode lacak diperlukan. Minta tautan lacak resmi dari pengirim.' });
-    const s = state.sj.find(x => x.trackToken === token && x.status !== 'batal');
-    if (!s) return send(res, 404, { ok: false, error: 'Kode lacak tidak ditemukan' });
+    const no = (url.searchParams.get('no') || '').trim();
+    const last4 = (url.searchParams.get('last4') || '').replace(/\D/g, '');
+    let s = null;
+    if (token) {
+      /* Kode acak dari tautan/QR: tetap jalan tanpa 4 digit (perilaku lama). */
+      s = state.sj.find(x => x.trackToken === token && x.status !== 'batal');
+      if (!s) return send(res, 404, { ok: false, error: 'Kode lacak tidak ditemukan' });
+    } else if (no) {
+      /* v65: lacak dari website pakai No SJ + 4 digit terakhir HP penerima. */
+      const now = Date.now();
+      const key = 'no:' + no.toLowerCase();
+      const lock = trackFails[key];
+      if (lock && lock.until > now) return send(res, 429, { ok: false, error: 'Terlalu banyak percobaan salah. Coba lagi dalam ' + Math.ceil((lock.until - now) / 60000) + ' menit.' });
+      s = state.sj.find(x => String(x.no || '').toLowerCase() === no.toLowerCase() && x.status !== 'batal');
+      const cust = s ? state.customers.find(c => c.id === s.customerId) : null;
+      const expect = String(cust && cust.phone || '').replace(/\D/g, '').slice(-4);
+      /* Pesan umum sama untuk SJ tidak ada / 4 digit salah — tidak membocorkan mana yang salah. */
+      if (!s || !last4 || !expect || last4 !== expect) {
+        const r = trackFails[key] || { n: 0, until: 0 }; r.n++; if (r.n >= 5) { r.until = now + 15 * 60000; r.n = 0; } trackFails[key] = r;
+        return send(res, 404, { ok: false, error: 'Data tidak ditemukan' });
+      }
+      delete trackFails[key];
+    } else {
+      return send(res, 400, { ok: false, error: 'Kode lacak diperlukan. Minta tautan lacak resmi dari pengirim.' });
+    }
     const d = s.dispatchId ? state.dispatches.find(x => x.id === s.dispatchId) : null;
-    return send(res, 200, { ok: true, no: s.no, status: s.status, origin: s.origin, dest: s.dest, date: s.date, positions: state.positions[s.id] || [], dispatchWhen: (d && d.when) || s.date, confirmAt: (d && d.confirmAt) || null, tibaAt: s.tibaAt || null, doneAt: s.doneAt || null });
+    return send(res, 200, { ok: true, token: s.trackToken, no: s.no, status: s.status, origin: s.origin, dest: s.dest, date: s.date, positions: state.positions[s.id] || [], dispatchWhen: (d && d.when) || s.date, confirmAt: (d && d.confirmAt) || null, tibaAt: s.tibaAt || null, doneAt: s.doneAt || null });
   }
 
   /* ---- CHAT pelanggan-driver-kantor (per Surat Jalan) ----

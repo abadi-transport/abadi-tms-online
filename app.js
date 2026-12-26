@@ -1332,6 +1332,7 @@
         <button class="btn btn-sm" id="dMedia">Foto/Video (${media.length})</button>
         <button class="btn btn-sm" id="dTrack">Update Posisi</button>
         <button class="btn btn-sm btn-orange" id="dChat">💬 Chat</button>
+        <button class="btn btn-sm" id="dCopy">🔗 Salin Tautan Lacak</button>
         <button class="btn btn-sm btn-navy" id="dWa">💬 Bagikan Posisi (WA)</button>
         ${canView('invoices') ? `<button class="btn btn-sm" id="dInv">→ Invoice</button>` : ''}
         ${!isDriver() ? `<button class="btn btn-sm btn-orange" id="dCorrect">🛠 Koreksi Status</button>` : ''}
@@ -1344,6 +1345,7 @@
       $('#dTrack').onclick = () => { closeModal(); positionForm(id); };
       $('#dChat').onclick = () => { closeModal(); chatForm(id); };
       $('#dWa').onclick = () => waSharePos(id);
+      $('#dCopy').onclick = () => copyTrackLink(id);
       $('#dInv') && ($('#dInv').onclick = () => { closeModal(); invoiceForm({ customerId: s.customerId, sjIds: [s.id], date: s.date }); });
       $('#dCorrect') && ($('#dCorrect').onclick = () => { closeModal(); sjCorrectForm(s); });
     });
@@ -1857,9 +1859,30 @@
     if (trackUrl) msg += `\n\n🔎 Lacak posisi live:\n${trackUrl}`;
     if (!last && !trackUrl) msg += `\n\n(Posisi belum tersedia — driver akan memperbarui saat perjalanan.)`;
     const cust = find('customers', s.customerId);
-    let ph = String(cust && cust.phone || '').replace(/\D/g, '');
-    if (ph.startsWith('0')) ph = '62' + ph.slice(1);
+    const ph = waNumber(cust && cust.phone);
+    if (!ph) toast('Nomor penerima tidak valid, pilih kontak manual', true);
     window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
+  }
+  /* v65: bersihkan & validasi nomor WA Indonesia. Hasil 10-15 digit diawali 628, atau '' (tidak valid).
+     08xxx -> 628xxx, +62/62 tetap, buang duplikasi kode negara (0062/6262/620). */
+  function waNumber(raw) {
+    let d = String(raw || '').replace(/\D/g, '');
+    d = d.replace(/^00/, '');
+    if (d.startsWith('620')) d = '62' + d.slice(3);
+    if (d.startsWith('6262')) d = d.slice(2);
+    if (d.startsWith('0')) d = '62' + d.slice(1);
+    else if (d.startsWith('8')) d = '62' + d;
+    return /^628\d{7,12}$/.test(d) ? d : '';
+  }
+  /* v65: salin tautan lacak lengkap ke clipboard (fallback bila clipboard API tidak tersedia). */
+  function copyTrackLink(sjId) {
+    const s = find('sj', sjId); if (!s) return;
+    const base = location.href.split('/').slice(0, -1).join('/');
+    const url = base + '/track.html?token=' + encodeURIComponent(s.trackToken || '');
+    const done = () => toast('Tautan lacak tersalin');
+    const fallback = () => { const ta = document.createElement('textarea'); ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch { toast('Gagal menyalin — salin manual: ' + url, true); } document.body.removeChild(ta); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done).catch(fallback);
+    else fallback();
   }
   function drawMap(cv, pts) {
     const dpr = devicePixelRatio || 1; const w = cv.clientWidth, h = cv.clientHeight; cv.width = w * dpr; cv.height = h * dpr; const x = cv.getContext('2d'); x.scale(dpr, dpr);
