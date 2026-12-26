@@ -105,7 +105,25 @@ function broadcast(obj) { const msg = 'data: ' + JSON.stringify(obj) + '\n\n'; f
 function send(res, code, obj, headers) { const b = JSON.stringify(obj); res.writeHead(code, secHeaders(Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, headers || {}))); res.end(b); }
 function readBody(req) { return new Promise((res, rej) => { const chunks = []; let n = 0; req.on('data', c => { n += c.length; if (n > MAX_BODY) { rej(new Error('body terlalu besar')); req.destroy(); } else chunks.push(c); }); req.on('end', () => res(Buffer.concat(chunks))); req.on('error', rej); }); }
 function parseCookies(req) { const out = {}; (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) out[p.slice(0, i).trim()] = p.slice(i + 1).trim(); }); return out; }
-function authUser(req) { const t = parseCookies(req).sid; const uid = t && sessions[t]; const u = uid ? state.users.find(x => x.id === uid) : null; return u && u.active === false ? null : u; }
+/* v61: sesi diverifikasi di SERVER tiap request. Token membawa epoch; bila epoch pengguna naik
+   (PIN diganti / dicabut), semua sesi lama otomatis tidak valid → klien terlempar ke login. */
+function authUser(req) {
+  const t = parseCookies(req).sid; const sess = t && sessions[t];
+  if (!sess) return null;
+  const uid = typeof sess === 'string' ? sess : sess.uid;
+  const epoch = typeof sess === 'string' ? 0 : (sess.epoch || 0);
+  const u = uid ? state.users.find(x => x.id === uid) : null;
+  if (!u || u.active === false) return null;
+  if (epoch !== (u.sessEpoch || 0)) { delete sessions[t]; persist(); return null; }
+  return u;
+}
+/* Naikkan epoch pengguna = cabut SEMUA sesi aktifnya di semua perangkat, lalu beri tahu klien. */
+function revokeUserSessions(uid) {
+  const u = state.users.find(x => x.id === uid); if (!u) return;
+  u.sessEpoch = (u.sessEpoch || 0) + 1;
+  for (const t in sessions) { const s = sessions[t]; const su = typeof s === 'string' ? s : s.uid; if (su === uid) delete sessions[t]; }
+  persist(); broadcast({ type: 'force-logout', uid });
+}
 const clientIdOf = (req) => req.headers['x-client-id'] || '';
 
 /* ---------- v60: keamanan ---------- */
@@ -372,7 +390,17 @@ function mergeState(incoming, user, deviceId) {
     return s;
   });
   // PIN tidak dikirim ke klien — pertahankan PIN tersimpan; v60: hash PIN baru yang masih teks-biasa.
-  if (Array.isArray(out.users)) out.users = out.users.map(u => { const old = state.users.find(x => x.id === u.id); if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin; else if (u.pin && !isHashedPin(u.pin)) u.pin = hashPin(u.pin); return u; });
+  // v61: PIN berubah (reset oleh admin/owner) -> naikkan epoch sesi pengguna itu (cabut semua sesi).
+  if (Array.isArray(out.users)) out.users = out.users.map(u => {
+    const old = state.users.find(x => x.id === u.id);
+    if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin;
+    if (u.pin && !isHashedPin(u.pin)) u.pin = hashPin(u.pin);
+    if (old) {
+      if (u.sessEpoch === undefined) u.sessEpoch = old.sessEpoch || 0;
+      if (u.pin !== old.pin) u.sessEpoch = (old.sessEpoch || 0) + 1;
+    }
+    return u;
+  });
   /* v60: kode lacak acak per SJ (resi berurutan tak bisa ditebak). */
   if (Array.isArray(out.sj)) out.sj.forEach(s => { if (!s.trackToken) s.trackToken = crypto.randomBytes(9).toString('hex'); });
   /* v59: pengaman hapus master (owner-only & belum dipakai), proteksi akun penuh/sendiri, catatan aktivitas */
@@ -443,7 +471,7 @@ async function handleApi(req, res, url) {
     if (u.active === false) return send(res, 403, { ok: false, error: 'Akun ini dinonaktifkan — hubungi Admin 1' });
     delete accountFails[accKey]; delete ipFails[ip];
     const token = crypto.randomBytes(24).toString('hex');
-    sessions[token] = u.id; persist();
+    sessions[token] = { uid: u.id, epoch: u.sessEpoch || 0 }; persist();
     const secure = isHttps(req) ? '; Secure' : '';
     return send(res, 200, { ok: true, rev, state: clientState(u) }, { 'Set-Cookie': 'sid=' + token + '; Path=/; HttpOnly; SameSite=Lax' + secure + '; Max-Age=2592000' });
   }
@@ -457,7 +485,16 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/state' && req.method === 'PUT') {
     const b = JSON.parse((await readBody(req)).toString() || '{}');
+    const oldUsers = state.users;
     state = mergeState(b.state, user, req.headers['x-device-id'] || '');
+    /* v61: pengguna yang epoch sesinya naik (PIN direset) -> hapus sesi lamanya & beri tahu klien. */
+    state.users.forEach(u => {
+      const old = oldUsers.find(x => x.id === u.id);
+      if (old && (u.sessEpoch || 0) > (old.sessEpoch || 0)) {
+        for (const t in sessions) { const s = sessions[t]; if ((typeof s === 'string' ? s : s.uid) === u.id) delete sessions[t]; }
+        broadcast({ type: 'force-logout', uid: u.id });
+      }
+    });
     bump(clientIdOf(req));
     return send(res, 200, { ok: true, rev });
   }
@@ -466,7 +503,7 @@ async function handleApi(req, res, url) {
     const b = JSON.parse((await readBody(req)).toString() || '{}');
     if (!verifyPin(b.old, user.pin)) return send(res, 400, { ok: false, error: 'PIN lama salah' });
     if (!/^\d{4,6}$/.test(String(b.new || ''))) return send(res, 400, { ok: false, error: 'PIN baru harus 4–6 angka' });
-    user.pin = hashPin(b.new); bump(clientIdOf(req));
+    user.pin = hashPin(b.new); revokeUserSessions(user.id); bump(clientIdOf(req));
     return send(res, 200, { ok: true });
   }
 
@@ -771,6 +808,18 @@ function migrateSecurity() {
   if (pins || tok) { persist(); console.log('Migrasi keamanan v60: ' + pins + ' PIN di-hash scrypt' + (tok ? ', kode lacak acak dibuat' : '')); }
 }
 
+/* ---------- v61: cabut paksa sesi Karim (1x saat boot/deploy) ---------- */
+function migrateRevokeKarim() {
+  if (state.revoked_karim_v61) return;
+  const k = state.users.find(u => /karim/i.test(u.name || '') || /karim/i.test(u.username || ''));
+  if (k) {
+    k.sessEpoch = (k.sessEpoch || 0) + 1;
+    for (const t in sessions) { const s = sessions[t]; if ((typeof s === 'string' ? s : s.uid) === k.id) delete sessions[t]; }
+    console.log('v61: SEMUA sesi login Karim dicabut paksa — wajib login ulang.');
+  }
+  state.revoked_karim_v61 = true; persist();
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -784,7 +833,7 @@ function migrateSecurity() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -795,7 +844,7 @@ function migrateSecurity() {
     sessions = fileRead('sessions.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));

@@ -66,9 +66,13 @@ const DB = (() => {
     es = new EventSource('/api/events?cid=' + clientId);
     es.onmessage = async (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
+      /* v61: server mencabut sesi pengguna ini (PIN ganti / dicabut) -> langsung ke halaman login. */
+      if (m.type === 'force-logout') { if (m.uid === state.session) location.reload(); return; }
       if (m.type !== 'update' || m.origin === clientId) return;
       try { const d = await api('/api/state'); if (d.ok) { applyState(d.state); rev = d.rev; window.dispatchEvent(new CustomEvent('remote-update')); } } catch {}
     };
+    /* Bila koneksi SSE putus (server restart / sesi dicabut), cek sesi; 401 -> muat ulang ke login. */
+    es.onerror = async () => { try { const r = await fetch('/api/state', { headers: { 'X-Client-Id': clientId } }); if (r.status === 401 && authed) location.reload(); } catch {} };
   }
 
   function get() { return state; }
