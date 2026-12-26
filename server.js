@@ -183,6 +183,16 @@ function officeWaNumber() {
   if (raw.startsWith('0')) return '62' + raw.slice(1);
   return raw;
 }
+/* v66: Nomor WA CS (Rian) dari Pengaturan (company.csWa), dinormalkan ke 628xxx valid atau '' (tombol disembunyikan). */
+function csWaNumber() {
+  let d = String((state.company && state.company.csWa) || '').replace(/\D/g, '');
+  d = d.replace(/^00/, '');
+  if (d.startsWith('620')) d = '62' + d.slice(3);
+  if (d.startsWith('6262')) d = d.slice(2);
+  if (d.startsWith('0')) d = '62' + d.slice(1);
+  else if (d.startsWith('8')) d = '62' + d;
+  return /^628\d{7,12}$/.test(d) ? d : '';
+}
 /* Identitas pengirim chat: pelanggan (via token lacak, tanpa login) / driver / kantor (admin/owner/staff). */
 function chatIdentity(req, url, body) {
   const token = String((body && body.token) || url.searchParams.get('token') || '').trim();
@@ -516,7 +526,9 @@ async function handleApi(req, res, url) {
       if (lock && lock.until > now) return send(res, 429, { ok: false, error: 'Terlalu banyak percobaan salah. Coba lagi dalam ' + Math.ceil((lock.until - now) / 60000) + ' menit.' });
       s = state.sj.find(x => String(x.no || '').toLowerCase() === no.toLowerCase() && x.status !== 'batal');
       const cust = s ? state.customers.find(c => c.id === s.customerId) : null;
-      const expect = String(cust && cust.phone || '').replace(/\D/g, '').slice(-4);
+      /* v66: utamakan HP Penerima (toko tujuan); SJ lama kosong -> fallback nomor pelanggan agar tetap bisa dilacak. */
+      const phoneSrc = (s && s.recipientPhone) ? s.recipientPhone : (cust && cust.phone);
+      const expect = String(phoneSrc || '').replace(/\D/g, '').slice(-4);
       /* Pesan umum sama untuk SJ tidak ada / 4 digit salah — tidak membocorkan mana yang salah. */
       if (!s || !last4 || !expect || last4 !== expect) {
         const r = trackFails[key] || { n: 0, until: 0 }; r.n++; if (r.n >= 5) { r.until = now + 15 * 60000; r.n = 0; } trackFails[key] = r;
@@ -538,7 +550,7 @@ async function handleApi(req, res, url) {
     if (id.error) return send(res, id.error[0], { ok: false, error: id.error[1] });
     const s = id.sj;
     const counterpart = id.role === 'pelanggan' ? sjDriverName(s) : sjCustomerName(s);
-    return send(res, 200, { ok: true, sjId: s.id, no: s.no, status: s.status, locked: chatLockedStatus(s.status), chatEnabled: chatEnabledNow(), myRole: id.role, counterpart, officeWa: officeWaNumber(), officeName: (state.company && state.company.name) || 'Kantor', messages: chatListOf(s.id) });
+    return send(res, 200, { ok: true, sjId: s.id, no: s.no, status: s.status, locked: chatLockedStatus(s.status), chatEnabled: chatEnabledNow(), myRole: id.role, counterpart, officeWa: officeWaNumber(), csWa: csWaNumber(), officeName: (state.company && state.company.name) || 'Kantor', messages: chatListOf(s.id) });
   }
 
   if (p === '/api/chat/send' && req.method === 'POST') {

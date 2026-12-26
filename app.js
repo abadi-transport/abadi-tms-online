@@ -253,8 +253,8 @@
   function navFor(u) {
     if (u.role === 'driver') return NAV_DRIVER;
     if (u.role === 'admin') return NAV_ADMIN;
-    /* Owner: lihat semua (termasuk Laporan Keuangan & laba) + Catatan Aktivitas, TANPA Pengaturan */
-    if (u.role === 'owner') return NAV_ADMIN.filter(([id]) => id !== 'settings').concat([['activity', 'Catatan Aktivitas', '📝']]);
+    /* Owner: lihat semua (termasuk Laporan Keuangan & laba) + Catatan Aktivitas. v66: Pengaturan terbatas (hanya saklar Chat). */
+    if (u.role === 'owner') return NAV_ADMIN.concat([['activity', 'Catatan Aktivitas', '📝']]);
     if (u.role === 'staff') return STAFF_NAV; /* operasional penuh (v58) */
     const p = Array.isArray(u.perms) ? u.perms : [];
     return NAV_ADMIN.filter(([id]) => p.includes(id) && !['reports', 'romset', 'rkeu'].includes(id));
@@ -939,6 +939,7 @@
       <div class="grid g2"><div class="field"><label>Tanggal Muat</label><input id="f_date" type="date" value="${o.date || today()}"></div>
       <div class="field"><label>Tanggal Tiba</label><input id="f_arrive" type="date" value="${o.arrive || ''}"></div></div>
       <div class="field"><label>TOP (Term of Payment)</label><select id="f_top">${[7, 14, 30].map(d => `<option value="${d}" ${Number(defTop) === d ? 'selected' : ''}>${d} Hari</option>`).join('')}</select></div>
+      <div class="field"><label>HP Penerima (WA) — nomor toko tujuan, bukan telepon kantor pengirim</label><input id="f_recipientPhone" value="${esc(o.recipientPhone || '')}" placeholder="08xx-xxxx-xxxx (wajib sebelum Dalam Perjalanan)"><div class="muted" style="margin-top:4px">Nomor HP Indonesia (08 / +628, 10–14 digit). Dipakai untuk verifikasi lacak &amp; Bagikan WA ke penerima.</div></div>
       <div class="card" style="background:#f7f9fc;margin-bottom:12px">
         <div id="f_ongkirCalc" class="money" style="font-size:13px;line-height:1.7"></div>
         <div class="field" style="margin-top:8px"><label>Ongkos Total (Rp) — OTOMATIS dari Master Rute, tidak bisa diketik manual</label><input id="f_ongkos" type="number" value="${o.ongkos || ''}" readonly style="background:#f4f7fb"></div>
@@ -994,7 +995,10 @@
           status = ns;
         }
         const rtSel = routeByName(dest, custId);
-        const data = Object.assign({}, o, { id: o.id || rid('ord'), ref: si, si, date: $('#f_date').value, arrive: $('#f_arrive').value, top: Number($('#f_top').value) || 30, customerId: custId, qty: $('#f_qty').value, origin: $('#f_origin').value, dest, destFull: $('#f_destfull').value || dest, armada: arm, zona: (rtSel && rtSel.zona) || zonaTujuan(dest), status, ongkos });
+        const recipientPhone = $('#f_recipientPhone').value.trim();
+        if (recipientPhone && !recipientPhoneValid(recipientPhone)) return toast(RECIPIENT_PHONE_MSG, true);
+        if (status === 'jalan' && !recipientPhoneValid(recipientPhone)) return toast('Isi HP Penerima (WA) yang valid sebelum status Dalam Perjalanan.', true);
+        const data = Object.assign({}, o, { id: o.id || rid('ord'), ref: si, si, date: $('#f_date').value, arrive: $('#f_arrive').value, top: Number($('#f_top').value) || 30, customerId: custId, qty: $('#f_qty').value, origin: $('#f_origin').value, dest, destFull: $('#f_destfull').value || dest, armada: arm, zona: (rtSel && rtSel.zona) || zonaTujuan(dest), status, ongkos, recipientPhone });
         if (isNew) { stamp(data); S.orders.push(data); sjForOrder(data); }
         else {
           if (status !== o.status) logStatus('ubah-status', si, STATUS.order[o.status][0] + ' → ' + STATUS.order[status][0] + (o.unlockReason ? ' (buka kunci: ' + o.unlockReason + ')' : ''));
@@ -1136,7 +1140,7 @@
   function sjForOrder(o) {
     const exist = S.sj.find(s => s.orderId === o.id);
     if (exist) return exist;
-    const s = { id: rid('sj'), no: DB.nextNo('sj', 'SJ-'), orderId: o.id, date: o.date || today(), customerId: o.customerId, custName: custName(o.customerId), ref: o.si || o.ref || '', si: o.si || '', armada: o.armada || '', zona: o.zona || '', origin: o.origin, dest: o.dest, cargo: (o.cargo || '') + (o.qty ? ' (' + o.qty + ')' : ''), plate: '', driverId: '', driverName: '', driverPhone: '', routeId: o.routeId || '', ongkos: Number(o.ongkos) || 0, dispatchId: null, status: 'jalan' };
+    const s = { id: rid('sj'), no: DB.nextNo('sj', 'SJ-'), orderId: o.id, date: o.date || today(), customerId: o.customerId, custName: custName(o.customerId), ref: o.si || o.ref || '', si: o.si || '', armada: o.armada || '', zona: o.zona || '', origin: o.origin, dest: o.dest, cargo: (o.cargo || '') + (o.qty ? ' (' + o.qty + ')' : ''), plate: '', driverId: '', driverName: '', driverPhone: '', recipientPhone: o.recipientPhone || '', routeId: o.routeId || '', ongkos: Number(o.ongkos) || 0, dispatchId: null, status: 'jalan' };
     stamp(s); S.sj.push(s); return s;
   }
   /* ---- Tautkan SJ ke penugasan & isi driver (dipanggil saat penugasan dibuat / driver konfirmasi) ---- */
@@ -1151,6 +1155,7 @@
     s.driverPhone = drv?.phone || s.driverPhone || '';
     s.plate = vehPlate(d.vehicleId) || vehPlate(drv?.vehicleId) || drv?.plate || s.plate || '';
     if (o.ongkos && !s.ongkos) s.ongkos = Number(o.ongkos);
+    if (o.recipientPhone && !s.recipientPhone) s.recipientPhone = o.recipientPhone;
     return s;
   }
 
@@ -1195,7 +1200,19 @@
     const ORD_FROM_DISP = { diterima: 'menunggu', muat: 'jalan', bongkar: 'tiba', selesai: 'selesai' };
     const set = (id, st) => { const d = find('dispatches', id); if (!guard(d)) return; d.status = st; if (st === 'diterima') d.confirmAt = new Date().toISOString(); advanceOrder(find('orders', d.orderId), ORD_FROM_DISP[st]); save(); go('myjobs'); toast('Status diperbarui'); };
     $$('#view [data-accept]').forEach(b => b.onclick = () => { const d = find('dispatches', b.dataset.accept); if (!guard(d)) return; d.status = 'diterima'; d.confirmAt = new Date().toISOString(); advanceOrder(find('orders', d.orderId), 'menunggu'); const s = autoSJ(d); save(); go('myjobs'); toast('Pesanan dikonfirmasi' + (s ? ' — Surat Jalan ' + s.no + ' otomatis dibuat' : '')); });
-    $$('#view [data-muat]').forEach(b => b.onclick = () => set(b.dataset.muat, 'muat'));
+    $$('#view [data-muat]').forEach(b => b.onclick = () => {
+      const d = find('dispatches', b.dataset.muat);
+      const sj = S.sj.find(s => s.dispatchId === d.id);
+      const o = find('orders', d.orderId);
+      const rp = recipientPhoneOf(sj) || recipientPhoneOf(o);
+      if (!recipientPhoneValid(rp)) {
+        toast('Isi HP Penerima (WA) yang valid dulu sebelum Mulai Muat / Dalam Perjalanan.', true);
+        if (sj) sjForm(sj, d); else if (o) orderForm(o);
+        return;
+      }
+      if (sj && !recipientPhoneOf(sj) && recipientPhoneOf(o)) sj.recipientPhone = o.recipientPhone;
+      set(b.dataset.muat, 'muat');
+    });
     $$('#view [data-dcancel]').forEach(b => b.onclick = () => {
       const d = find('dispatches', b.dataset.dcancel); if (!guard(d)) return;
       if (!confirm('Batalkan tugas ini? Surat jalan terkait ikut dibatalkan dan dapat dihapus oleh admin.')) return;
@@ -1300,6 +1317,7 @@
       <div class="field"><label>Nama Driver</label><input id="f_driver" value="${esc(find('users', s.driverId)?.name || s.driverName || (d ? (find('users', d.driverId)?.name || d.driverName || '') : ''))}"></div></div>
       <div class="grid g2"><div class="field"><label>No. HP Driver</label><input id="f_phone" value="${esc(s.driverPhone || find('users', s.driverId || d?.driverId)?.phone || '')}" placeholder="08xx-xxxx-xxxx"></div>
       <div class="field"><label>Rute (Master Ongkos &amp; Rute)</label><select id="f_route"><option value="">—</option>${routeList().map(r => `<option value="${esc(r.name)}" ${norm(r.name) === norm(s.dest || (o ? o.dest : '')) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div></div>
+      <div class="field"><label>HP Penerima (WA) — nomor toko tujuan ${(!isNew && !recipientPhoneOf(s)) ? '<span style="color:var(--bad)">⚠ HP penerima belum diisi</span>' : ''}</label><input id="f_recipientPhone" value="${esc(s.recipientPhone || (o ? o.recipientPhone : '') || '')}" placeholder="08xx-xxxx-xxxx (wajib sebelum Dalam Perjalanan)"></div>
       <div class="field"><label>Ongkos Kirim (otomatis dari Pesanan / Master Rute — tidak tampil di driver)</label><input id="f_ongkos" type="number" value="${s.ongkos || destPrice(s.dest || (o ? o.dest : '')) || ''}" ${(s.orderId || o) ? 'readonly style="background:#f4f7fb"' : ''}></div>
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
       $('#f_drvsel').onchange = () => {
@@ -1312,7 +1330,10 @@
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => {
         const drvSel = $('#f_drvsel').value;
-        const data = Object.assign({}, s, { id: s.id || rid('sj'), no: $('#f_no').value.trim() || s.no || DB.nextNo('sj', 'SJ-'), date: $('#f_date').value, customerId: s.customerId || o?.customerId, custName: $('#f_custn').value, ref: $('#f_ref').value, si: $('#f_ref').value, origin: $('#f_origin').value, dest: $('#f_dest').value, cargo: $('#f_cargo').value, plate: $('#f_plate').value, driverId: drvSel || s.driverId || d?.driverId, driverName: $('#f_driver').value, driverPhone: $('#f_phone').value, routeId: $('#f_route').value, ongkos: Number($('#f_ongkos').value) || 0, dispatchId: d?.id || s.dispatchId, status: s.status || 'jalan' });
+        const recipientPhone = $('#f_recipientPhone').value.trim();
+        if (recipientPhone && !recipientPhoneValid(recipientPhone)) return toast(RECIPIENT_PHONE_MSG, true);
+        if (isNew && !recipientPhoneValid(recipientPhone)) return toast('SJ baru wajib mengisi HP Penerima (WA) yang valid sebelum Dalam Perjalanan.', true);
+        const data = Object.assign({}, s, { id: s.id || rid('sj'), no: $('#f_no').value.trim() || s.no || DB.nextNo('sj', 'SJ-'), date: $('#f_date').value, customerId: s.customerId || o?.customerId, custName: $('#f_custn').value, ref: $('#f_ref').value, si: $('#f_ref').value, origin: $('#f_origin').value, dest: $('#f_dest').value, cargo: $('#f_cargo').value, plate: $('#f_plate').value, driverId: drvSel || s.driverId || d?.driverId, driverName: $('#f_driver').value, driverPhone: $('#f_phone').value, recipientPhone, routeId: $('#f_route').value, ongkos: Number($('#f_ongkos').value) || 0, dispatchId: d?.id || s.dispatchId, status: s.status || 'jalan' });
         if (isNew) { S.sj.push(data); if (d) { d.status = 'muat'; save(); } } else S.sj[S.sj.findIndex(x => x.id === data.id)] = data;
         const nSync = isNew ? 0 : syncInvoiceFromSJ(data.id);
         save(); closeModal(); go(isDriver() ? 'myjobs' : 'sj'); toast('Surat jalan tersimpan' + (nSync ? ` — ${nSync} invoice terkait ikut diperbarui` : ''));
@@ -1324,6 +1345,7 @@
     modal('Detail Surat Jalan ' + s.no, `
       <p>No SJ: <strong>${esc(s.no)}</strong> (Otomatis) · No PO / Ref / SI: <strong>${esc(sjSI(s) || '-')}</strong> (Manual dari PO)<br><strong>${esc(s.custName)}</strong> · ${esc(s.origin)} → ${destLabel(s)}</p>
       <p class="muted">Driver: ${esc(s.driverName || '-')}${s.driverPhone ? ' · HP: ' + esc(s.driverPhone) : ''} · Plat: ${esc(s.plate || '-')}</p>
+      <p class="muted">HP Penerima (WA): ${recipientPhoneOf(s) ? '<strong>' + esc(recipientPhoneOf(s)) + '</strong>' : '<span style="color:var(--bad)">⚠ HP penerima belum diisi</span>'}</p>
       <p class="muted">${!isDriver() ? 'Ongkos: ' + rp(s.ongkos) + ' · ' : ''}Status: ${STATUS.sj[s.status][0]} · ${pos ? 'Posisi terakhir ' + new Date(pos.ts).toLocaleString('id-ID') : 'Belum ada posisi'}</p>
       ${!isDriver() && sjInvoices(s.id).length ? `<p class="muted">Ditagih di invoice: <strong>${sjInvoices(s.id).map(i => esc(i.no)).join(', ')}</strong></p>` : ''}
       <div class="row-actions" style="margin:12px 0">
@@ -1858,8 +1880,8 @@
     if (last) msg += `\n\n📍 Posisi terakhir armada (${new Date(last.ts).toLocaleString('id-ID')}):\n${mapsUrl}`;
     if (trackUrl) msg += `\n\n🔎 Lacak posisi live:\n${trackUrl}`;
     if (!last && !trackUrl) msg += `\n\n(Posisi belum tersedia — driver akan memperbarui saat perjalanan.)`;
-    const cust = find('customers', s.customerId);
-    const ph = waNumber(cust && cust.phone);
+    /* v66: tujuan utama HP Penerima (toko tujuan), BUKAN nomor kantor pengirim. Kosong/invalid -> pilih kontak manual + peringatan. */
+    const ph = waNumber(s.recipientPhone);
     if (!ph) toast('Nomor penerima tidak valid, pilih kontak manual', true);
     window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
   }
@@ -1874,6 +1896,14 @@
     else if (d.startsWith('8')) d = '62' + d;
     return /^628\d{7,12}$/.test(d) ? d : '';
   }
+  /* v66: validasi HP Penerima (WA) — nomor HP Indonesia 08 / +628, 10-14 digit. Telepon kantor (021 dll) ditolak. */
+  function recipientPhoneValid(raw) {
+    const d = String(raw || '').replace(/\D/g, '');
+    if (!/^(08|628)/.test(d)) return false;
+    return d.length >= 10 && d.length <= 14;
+  }
+  const RECIPIENT_PHONE_MSG = 'Nomor HP Penerima tidak valid — gunakan nomor HP Indonesia (08xx / +628xx, 10–14 digit), bukan telepon kantor (021 dll).';
+  const recipientPhoneOf = (s) => String(s && s.recipientPhone || '').trim();
   /* v65: salin tautan lacak lengkap ke clipboard (fallback bila clipboard API tidak tersedia). */
   function copyTrackLink(sjId) {
     const s = find('sj', sjId); if (!s) return;
@@ -3155,7 +3185,15 @@
   }
 
   /* ===================== PENGATURAN ===================== */
-  VIEWS.settings = () => `
+  /* v66: kartu saklar Chat Pelanggan-Driver (dipakai Admin Utama & Owner). */
+  function chatToggleCard() { return `<div class="card"><div class="section-title">Chat Pelanggan-Driver</div>
+        <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="chatEnabled" style="width:auto" ${S.chatEnabled !== false ? 'checked' : ''}> <strong>Aktifkan chat pelanggan-driver</strong></label>
+        <p class="muted" style="margin-top:8px">Bila ON, pelanggan dapat mengirim pesan ke driver lewat halaman lacak (tanpa login), dan driver/kantor dapat membalas. Nomor HP otomatis disensor. Bila OFF, chat terkunci untuk semua pengiriman (riwayat tetap dibaca). Default: ON.</p>
+        <div class="pill" style="margin-top:8px;border-color:${S.chatEnabled !== false ? 'var(--ok)' : 'var(--bad)'};color:${S.chatEnabled !== false ? 'var(--ok)' : 'var(--bad)'}">Status saat ini: ${S.chatEnabled !== false ? 'ON (aktif)' : 'OFF (nonaktif)'}</div></div>`; }
+  VIEWS.settings = () => {
+    /* v66: Owner hanya melihat saklar Chat di Pengaturan; pengaturan sensitif tetap khusus Admin Utama. */
+    if (isOwner()) return `<div class="grid g2">${chatToggleCard()}</div>`;
+    return `
     <div class="grid g2">
       <div class="card"><div class="section-title">Data Perusahaan</div>
         <div class="field"><label>Nama</label><input id="c_name" value="${esc(S.company.name)}"></div>
@@ -3163,17 +3201,15 @@
         <div class="field"><label>Alamat</label><textarea id="c_addr" rows="2">${esc(S.company.address)}</textarea></div>
         <div class="grid g2"><div class="field"><label>Telepon</label><input id="c_phone" value="${esc(S.company.phone)}"></div>
         <div class="field"><label>Website</label><input id="c_web" value="${esc(S.company.website)}"></div></div>
+        <div class="field"><label>Nomor WA CS (Rian) — untuk tombol "Hubungi CS" di lacak pelanggan</label><input id="c_csWa" value="${esc(S.company.csWa || '')}" placeholder="08xx-xxxx-xxxx"><div class="muted" style="margin-top:4px">Nomor HP Indonesia (08 / +628). Kosong/invalid → tombol "Hubungi CS" disembunyikan di website lacak.</div></div>
         <button class="btn btn-navy btn-sm" id="saveCo">Simpan Perusahaan</button></div>
-      ${(isAdmin() || isOwner()) ? `<div class="card"><div class="section-title">Chat Pelanggan-Driver</div>
-        <label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="chatEnabled" style="width:auto" ${S.chatEnabled !== false ? 'checked' : ''}> <strong>Aktifkan chat pelanggan-driver</strong></label>
-        <p class="muted" style="margin-top:8px">Bila ON, pelanggan dapat mengirim pesan ke driver lewat halaman lacak (tanpa login), dan driver/kantor dapat membalas. Nomor HP otomatis disensor. Bila OFF, chat terkunci untuk semua pengiriman (riwayat tetap dibaca). Default: ON.</p>
-        <div class="pill" style="margin-top:8px;border-color:${S.chatEnabled !== false ? 'var(--ok)' : 'var(--bad)'};color:${S.chatEnabled !== false ? 'var(--ok)' : 'var(--bad)'}">Status saat ini: ${S.chatEnabled !== false ? 'ON (aktif)' : 'OFF (nonaktif)'}</div></div>` : ''}
+      ${(isAdmin() || isOwner()) ? chatToggleCard() : ''}
       ${isAdmin() ? `<div class="card"><div class="section-title">Pengguna &amp; Hak Akses</div>
         <div class="tbl-wrap gf-wrap gf-scroll-all"><table class="gf-table users-table"><thead><tr><th>Nama</th><th>Peran</th><th>HP</th><th>Plat</th><th>Aksi</th></tr></thead>
         <tbody>${S.users.map(u => `<tr><td><strong>${esc(u.name)}</strong>${u.active === false ? ' <span class="badge b-cancel">NONAKTIF</span>' : ''}${u.role === 'staff' ? `<span class="sub-info">${(u.perms || []).length} modul diizinkan</span>` : ''}</td><td><span class="badge ${u.role === 'admin' || u.role === 'owner' ? 'b-prog' : u.role === 'staff' ? 'b-wait' : 'b-done'}">${roleLabel(u.role)}</span></td><td>${esc(u.phone || '-')}</td><td>${esc(vehPlate(u.vehicleId) || u.plate || '-')}</td><td><div class="row-actions">${u.role === 'driver' ? `<button class="btn btn-sm" data-dedit="${u.id}">Edit Data</button>` : ''}${(u.role === 'owner' || u.role === 'admin' || u.role === 'staff') ? `<button class="btn btn-sm btn-orange" data-uedit="${u.id}">Edit</button>` : ''}${u.role === 'staff' ? `<button class="btn btn-sm" data-perm="${u.id}">Izin</button>` : ''}${u.id !== USER.id && u.role !== 'admin' && u.role !== 'owner' ? `<button class="btn btn-sm ${u.active === false ? 'btn-navy' : 'btn-orange'}" data-utoggle="${u.id}">${u.active === false ? '✅ Aktifkan' : '⛔ Nonaktifkan'}</button><button class="btn btn-sm btn-danger" data-udel="${u.id}">Hapus</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>
         <div class="grid g2" style="margin-top:10px"><input id="u_name" placeholder="Nama pengguna"><input id="u_pin" placeholder="PIN" maxlength="6"></div>
         <div class="field" style="margin-top:8px"><label>No. HP (khusus driver — otomatis tersinkron ke Surat Jalan)</label><input id="u_phone" placeholder="08xx-xxxx-xxxx"></div>
-        <div class="field" style="margin-top:8px"><label>Peran baru</label><select id="u_role"><option value="staff">Admin Terbatas (Staff — operasional saja)</option><option value="admin">Admin Utama (Bos — akses penuh)</option><option value="owner">Owner (Pemilik — lihat semua, tanpa Pengaturan)</option><option value="driver">Driver</option></select></div>
+        <div class="field" style="margin-top:8px"><label>Peran baru</label><select id="u_role"><option value="staff">Admin Terbatas (Staff — operasional saja)</option><option value="admin">Admin Utama (Bos — akses penuh)</option><option value="owner">Owner (Pemilik — lihat semua + saklar Chat)</option><option value="driver">Driver</option></select></div>
         <button class="btn btn-sm btn-navy" id="uAdd" style="margin-top:8px">+ Tambah Pengguna</button>
         <p class="muted" style="margin-top:8px">Admin 1 membuat &amp; mengatur izin Admin 2. Pembatasan ini di level aplikasi/perangkat (bukan keamanan server).</p></div>` : ''}
       <div class="card"><div class="section-title">Pelanggan</div>
@@ -3206,12 +3242,14 @@
       <button class="btn btn-sm btn-navy" id="installBtn">📲 Install Aplikasi</button></div>
       <div class="pill" style="margin-top:10px;border-color:var(--orange);color:var(--orange)">⚠️ Import manual sudah tidak dipakai — input hanya di ASI Online</div>
       <p class="muted" style="margin-top:10px">Data tersimpan terpusat di server dan tersinkron otomatis ke semua perangkat. Export JSON hanya untuk cadangan (backup). Aplikasi dapat di-install dari menu browser (Tambah ke Layar Utama / Install).</p></div>`;
+  };
   VIEWS.settings_bind = () => {
-    $('#saveCo').onclick = () => { S.company = { name: $('#c_name').value, npwp: $('#c_npwp').value, address: $('#c_addr').value, phone: $('#c_phone').value, website: $('#c_web').value }; save(); toast('Perusahaan disimpan'); };
     $('#chatEnabled') && ($('#chatEnabled').onchange = (e) => { S.chatEnabled = e.target.checked; save(); toast(S.chatEnabled ? 'Chat pelanggan-driver diaktifkan (ON)' : 'Chat pelanggan-driver dinonaktifkan (OFF)'); go('settings'); });
+    if (isOwner()) return; /* v66: Owner hanya saklar Chat; binding pengaturan lain khusus Admin Utama. */
+    $('#saveCo').onclick = () => { S.company = { name: $('#c_name').value, npwp: $('#c_npwp').value, address: $('#c_addr').value, phone: $('#c_phone').value, website: $('#c_web').value, csWa: $('#c_csWa').value.trim() }; save(); toast('Perusahaan disimpan'); };
     $('#saveTax').onclick = () => { S.tax = { pph23Rate: Number($('#t_pph').value) || 2, ppnRate: Number($('#t_ppn').value) || 1.1, defaultPungut: $('#t_def').checked, pkp: $('#t_pkp').checked }; save(); toast('Pengaturan pajak disimpan'); };
     $('#saveFin').onclick = () => { S.finance = { modal: Number($('#fin_modal').value) || 0, kasAwal: Number($('#fin_kas').value) || 0 }; save(); toast('Modal & kas awal disimpan'); };
-    $('#uAdd').onclick = () => { const n = $('#u_name').value.trim(); if (!n) return toast('Nama wajib diisi', true); const role = $('#u_role').value; const u = { id: rid('u'), name: n, role, username: n.toLowerCase().replace(/\s/g, ''), pin: $('#u_pin').value || '0000', phone: $('#u_phone').value.trim() }; if (role === 'staff') u.perms = ['orders', 'dispatch', 'sj', 'tracking', 'routes', 'invoices', 'payments']; S.users.push(u); save(); go('settings'); toast(role === 'staff' ? 'Admin Terbatas ditambahkan — akses operasional (tanpa keuangan/pengaturan)' : role === 'admin' ? 'Admin Utama ditambahkan — akses penuh' : role === 'owner' ? 'Owner ditambahkan — akses penuh kecuali Pengaturan' : 'Driver ditambahkan'); };
+    $('#uAdd').onclick = () => { const n = $('#u_name').value.trim(); if (!n) return toast('Nama wajib diisi', true); const role = $('#u_role').value; const u = { id: rid('u'), name: n, role, username: n.toLowerCase().replace(/\s/g, ''), pin: $('#u_pin').value || '0000', phone: $('#u_phone').value.trim() }; if (role === 'staff') u.perms = ['orders', 'dispatch', 'sj', 'tracking', 'routes', 'invoices', 'payments']; S.users.push(u); save(); go('settings'); toast(role === 'staff' ? 'Admin Terbatas ditambahkan — akses operasional (tanpa keuangan/pengaturan)' : role === 'admin' ? 'Admin Utama ditambahkan — akses penuh' : role === 'owner' ? 'Owner ditambahkan — akses penuh + saklar Chat (Pengaturan sensitif khusus Admin Utama)' : 'Driver ditambahkan'); };
     $$('#view [data-udel]').forEach(b => b.onclick = () => { if (confirm('Hapus pengguna?')) { S.users = S.users.filter(u => u.id !== b.dataset.udel); save(); go('settings'); } });
     $$('#view [data-utoggle]').forEach(b => b.onclick = () => {
       const u = find('users', b.dataset.utoggle); if (!u) return;
@@ -3239,13 +3277,16 @@
   function customerForm(cb, edit) { modal(edit ? 'Edit Pelanggan — ' + edit.name : 'Tambah Pelanggan', `
     <div class="field"><label>Nama Pelanggan</label><input id="cu_name" value="${esc(edit?.name || '')}"></div>
     <div class="field"><label>Perusahaan (opsional)</label><input id="cu_company" value="${esc(edit?.company || '')}" placeholder="mis. PT TRITEGUH MANUNGGAL SEJATI"></div>
-    <div class="grid g2"><div class="field"><label>Kontak/Telp</label><input id="cu_phone" value="${esc(edit?.phone || '')}"></div>
+    <div class="grid g2"><div class="field"><label>Kontak/Telp</label><input id="cu_phone" value="${esc(edit?.phone || '')}" placeholder="08xx-xxxx-xxxx"><div class="muted" style="margin-top:4px">Satu nomor saja (tanpa garis miring / nomor ganda).</div></div>
     <div class="field"><label>NPWP</label><input id="cu_npwp" value="${esc(edit?.npwp || '')}"></div></div>
     <div class="field"><label>Alamat</label><textarea id="cu_addr" rows="2">${esc(edit?.address || '')}</textarea></div>
     <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
     $('#mCancel').onclick = closeModal;
     $('#mSave').onclick = () => { const n = $('#cu_name').value.trim(); if (!n) return toast('Nama wajib', true);
-      const data = { name: n, company: $('#cu_company').value.trim(), phone: $('#cu_phone').value, npwp: $('#cu_npwp').value, address: $('#cu_addr').value };
+      const phone = $('#cu_phone').value.trim();
+      /* v66: tolak nomor dobel (garis miring) — satu pelanggan satu nomor. Data lama tidak diubah otomatis. */
+      if (/\//.test(phone)) return toast('Isi satu nomor saja', true);
+      const data = { name: n, company: $('#cu_company').value.trim(), phone, npwp: $('#cu_npwp').value, address: $('#cu_addr').value };
       if (edit) Object.assign(edit, data); else S.customers.push(Object.assign({ id: rid('cus') }, data));
       save(); closeModal(); toast(edit ? 'Pelanggan disimpan' : 'Pelanggan ditambahkan'); if (cb) cb(); else go('pelanggan'); };
   }); }

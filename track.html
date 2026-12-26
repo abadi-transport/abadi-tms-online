@@ -232,14 +232,14 @@ async function openChat() {
       <div id="chatNote"></div>
       <div class="chat-quick" id="chatQuick"></div>
       <div class="chat-input"><input id="chatText" placeholder="Tulis pesan…" autocomplete="off" maxlength="1000"><button id="chatSend" type="button">Kirim</button></div>
-      <div class="chat-foot"><button class="wa" id="chatWa" type="button">📞 Hubungi Kantor (WhatsApp)</button></div>
+      <div class="chat-foot"><button class="wa" id="chatWa" type="button">📞 Hubungi CS (WhatsApp)</button></div>
     </div>
   </div>`;
   $('#chatX').onclick = closeChat;
   $('#chatOverlay').onclick = (e) => { if (e.target.id === 'chatOverlay') closeChat(); };
   $('#chatSend').onclick = () => sendChat($('#chatText').value);
   $('#chatText').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat($('#chatText').value); });
-  $('#chatWa').onclick = () => { if (chatMeta && chatMeta.officeWa) window.open('https://wa.me/' + chatMeta.officeWa + '?text=' + encodeURIComponent('Halo Kantor ATN, saya pelanggan pengiriman ' + (chatMeta.no || '') + '. '), '_blank'); };
+  $('#chatWa').onclick = () => { if (chatMeta && chatMeta.csWa) window.open('https://wa.me/' + chatMeta.csWa + '?text=' + encodeURIComponent('Halo CS ATN, saya pelanggan pengiriman ' + (chatMeta.no || '') + '.'), '_blank'); };
   $('#chatQuick').innerHTML = QUICK.map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('');
   document.querySelectorAll('#chatQuick [data-q]').forEach(b => b.onclick = () => sendChat(b.dataset.q));
   try { const d = await fetchChat(); applyChat(d); markRead(); } catch { $('#chatBody').innerHTML = '<div class="chat-empty">Gagal memuat chat. Periksa internet Anda.</div>'; }
@@ -254,6 +254,10 @@ function applyChat(d) {
   $('#chatNote').innerHTML = locked ? `<div class="chat-note">${!d.chatEnabled ? 'Chat sedang dinonaktifkan oleh kantor.' : 'Pengiriman sudah selesai/dibatalkan — chat terkunci. Riwayat tetap bisa dibaca.'}</div>` : '';
   $('#chatText').disabled = locked; $('#chatSend').disabled = locked;
   $('#chatQuick').style.display = locked ? 'none' : 'flex';
+  /* v66: tombol "Hubungi CS" hanya tampil bila Nomor WA CS valid; kosong/invalid -> sembunyikan. */
+  const csOk = !!d.csWa;
+  $('#chatWa').style.display = csOk ? '' : 'none';
+  $('#chatWa').parentElement.style.display = csOk ? '' : 'none';
   $('#chatText').placeholder = locked ? 'Chat terkunci' : 'Tulis pesan…';
 }
 function renderChatBody() {
