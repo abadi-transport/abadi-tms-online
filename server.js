@@ -44,6 +44,7 @@ const seed = () => ({
   customers: [], vehicles: [], destinations: [], orders: [], dispatches: [], sj: [], routes: [], positions: {},
   armadaTypes: MASTER.armadaTypes, wilayah: MASTER.wilayah, penawaran: MASTER.penawaran,
   expenses: [], invoices: [], payments: [], assets: [], debts: [],
+  rentDebts: [],               // v71 Tahap 2: Hutang Sewa Lainnya (Gudang/Kantor/Alat/Lainnya) — input manual
   cashAccounts: [
     { id: 'ca_besar', name: 'Kas Besar (Total Omset)', type: 'besar', opening: 0, budget: 0, period: 'bulanan' },
     { id: 'ca_kecil', name: 'Kas Kecil (Operasional)', type: 'kecil', opening: 0, budget: 0, period: 'mingguan' },
@@ -222,6 +223,10 @@ function logChatActivity(action, sj, who, reason) {
 }
 
 /* ---------- state untuk klien (PIN tidak pernah dikirim; driver tanpa data keuangan) ---------- */
+/* v71 Tahap 2: field sewa truk di SJ — RAHASIA kantor, tidak pernah dikirim ke driver.
+   Pemilik truk & tarif sewa rute juga disembunyikan dari driver (server-side, bukan hanya UI). */
+const SEWA_FIELDS = ['sewaOwner', 'sewaNominal', 'sewaMalam', 'sewaTarifMalam', 'sewaDimuka', 'sewaDimukaAcc'];
+const stripSewa = (s) => { const c = Object.assign({}, s); SEWA_FIELDS.forEach(k => delete c[k]); return c; };
 function clientState(user) {
   const out = JSON.parse(JSON.stringify(state));
   out.session = user.id;
@@ -232,12 +237,18 @@ function clientState(user) {
     out.finance = { modal: 0, kasAwal: 0 };
     /* driver hanya menerima penugasan miliknya sendiri */
     out.dispatches = out.dispatches.filter(d => d.driverId === user.id);
+    /* v71: driver TIDAK menerima pemilik truk, no HP pemilik, tarif sewa rute, nominal sewa SJ, hutang sewa */
+    out.rentDebts = [];
+    out.vehicles = out.vehicles.map(v => { const c = Object.assign({}, v); delete c.ownerName; delete c.ownerPhone; return c; });
+    out.routes = out.routes.map(r => { const c = Object.assign({}, r); delete c.sewa; return c; });
+    out.sj = out.sj.map(stripSewa);
   }
   if (user.role === 'staff') {
     /* Admin Terbatas (Karim): operasional penuh. Keuangan sensitif DITUTUP di server:
        hutang, aset, opname, stok, modal, dan Catatan Aktivitas tidak dikirim.
  Biaya per-trip BOLEH dilihat/diinput; total bulanan tidak dihitung di klien admin. */
     out.debts = []; out.assets = []; out.audits = []; out.stock = [];
+    out.rentDebts = []; /* v71: hutang sewa hanya Admin Utama & Owner */
     out.finance = { modal: 0, kasAwal: 0 };
     out.statusLog = [];
   }
@@ -249,6 +260,7 @@ const PERM_COLLECTIONS = {
   orders: ['orders'], dispatch: ['dispatches'], sj: ['sj', 'positions'], tracking: ['positions'],
   routes: ['routes'], expenses: ['expenses', 'cashTx'], expShort: ['expenses', 'cashTx'], expLong: ['expenses', 'cashTx'],
   invoices: ['invoices'], payments: ['payments', 'invoices', 'cashTx'], debts: ['debts', 'expenses', 'cashTx'],
+  rentdebts: ['rentDebts', 'cashTx'], /* v71: Hutang Sewa (truk otomatis dari SJ + lainnya manual) */
   cash: ['cashAccounts', 'cashTx'], audit: ['audits', 'stock', 'cashAccounts', 'cashTx'], stock: ['stock'], assets: ['assets']
 };
 function maxCounters(a, b) { const out = Object.assign({}, a); for (const k in (b || {})) out[k] = Math.max(Number(out[k]) || 0, Number(b[k]) || 0); return out; }
@@ -422,9 +434,12 @@ function mergeState(incoming, user, deviceId) {
         if (!u || s.driverId !== user.id) return s;
         const ld = s.dispatchId ? state.dispatches.find(d => d.id === s.dispatchId) : null;
         if (ld && !lockOkSrv(ld)) return s;
+        /* v71: field sewa tidak dikirim ke driver — pertahankan nilai server apa adanya
+           (driver tidak bisa menghapus/mengubah nominal sewa, pemilik, dimuka). */
+        SEWA_FIELDS.forEach(k => { if (s[k] !== undefined) u[k] = s[k]; else delete u[k]; });
         return u;
       });
-      inc.sj.forEach(s => { if (s.driverId === user.id && !out.sj.some(x => x.id === s.id)) out.sj.push(s); }); // autoSJ saat konfirmasi
+      inc.sj.forEach(s => { if (s.driverId === user.id && !out.sj.some(x => x.id === s.id)) out.sj.push(stripSewa(s)); }); // autoSJ saat konfirmasi
     }
     if (Array.isArray(inc.orders)) out.orders = state.orders.map(o => { const u = inc.orders.find(x => x.id === o.id); if (!u) return o; const linked = state.dispatches.some(d => d.orderId === o.id && d.driverId === user.id); return linked ? Object.assign({}, o, { status: u.status }) : o; });
     if (inc.positions && typeof inc.positions === 'object') {

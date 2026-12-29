@@ -202,6 +202,7 @@
     ['routes', 'Ongkos & Rute', '🛣️'],
     ['expenses', 'Biaya Operasional', '💸'], ['expShort', 'Beban Jangka Pendek', '⏱️'], ['expLong', 'Beban Jangka Panjang', '📅'],
     ['invoices', 'Invoice & Penagihan', '🧾'], ['payments', 'Pembayaran Tagihan', '💰'], ['debts', 'Hutang & Pinjaman Bank', '🏦'],
+    ['rentdebts', 'Hutang Sewa', '🚛'],
     ['cash', 'Kas & Bank', '💵'],
     ['romset', 'Laporan Omset', '📈'], ['rkeu', 'Laporan Keuangan', '📒'], ['reports', 'Laporan Neraca & Laba Rugi', '📑'],
     ['audit', 'Audit & Opname', '🔍'], ['stock', 'Stok & Persediaan', '📦'], ['assets', 'Inventaris & Aset', '🏢'],
@@ -263,13 +264,13 @@
   /* Sidebar SPS-style: kelompok Navy + accordion (tampilan saja, semua menu tetap ada) */
   const NAV_GROUP = {
     dashboard: 'OPERASIONAL', orders: 'OPERASIONAL', dispatch: 'OPERASIONAL', myjobs: 'OPERASIONAL', sj: 'OPERASIONAL', tracking: 'OPERASIONAL',
-    routes: 'KEUANGAN', invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', cash: 'KEUANGAN', romset: 'KEUANGAN', rkeu: 'KEUANGAN', reports: 'KEUANGAN', piutang: 'KEUANGAN',
+    routes: 'KEUANGAN', invoices: 'KEUANGAN', payments: 'KEUANGAN', expenses: 'KEUANGAN', expShort: 'KEUANGAN', expLong: 'KEUANGAN', debts: 'KEUANGAN', rentdebts: 'KEUANGAN', cash: 'KEUANGAN', romset: 'KEUANGAN', rkeu: 'KEUANGAN', reports: 'KEUANGAN', piutang: 'KEUANGAN',
     stock: 'LAINNYA / MASTER', assets: 'LAINNYA / MASTER', audit: 'LAINNYA / MASTER', activity: 'LAINNYA / MASTER', armada: 'LAINNYA / MASTER', pelanggan: 'LAINNYA / MASTER', driver: 'LAINNYA / MASTER', settings: 'LAINNYA / MASTER'
   };
   /* Sidebar accordion ala GarudaFood: awal HANYA kategori; klik baru buka anak (satu terbuka sekaligus) */
   const NAV_CATS = [
     { id: 'ops', label: 'Operasional', ico: '📦', ids: ['orders', 'dispatch', 'myjobs', 'sj', 'tracking', 'armada', 'pelanggan', 'driver'] },
-    { id: 'keu', label: 'Keuangan', ico: '💰', ids: ['routes', 'expenses', 'expShort', 'expLong', 'invoices', 'payments', 'debts', 'cash', 'romset', 'rkeu', 'reports', 'piutang'] },
+    { id: 'keu', label: 'Keuangan', ico: '💰', ids: ['routes', 'expenses', 'expShort', 'expLong', 'invoices', 'payments', 'debts', 'rentdebts', 'cash', 'romset', 'rkeu', 'reports', 'piutang'] },
     { id: 'mst', label: 'Master / Lainnya', ico: '⚙️', ids: ['stock', 'assets', 'audit', 'activity', 'settings'], acts: true }
   ];
   let NAV_OPEN = null;
@@ -436,7 +437,7 @@
     (S.routes || []).forEach(r => {
       if (r.deleted) { tombs.add(norm(r.name)); return; }
       if (!r.prices) return;
-      map.set(norm(r.name), { name: r.name, origin: r.origin || DEFAULT_ORIGIN, dest: r.dest || r.name, prices: { CDD: Number(r.prices.CDD) || 0, CDDL: Number(r.prices.CDDL) || 0, FUSO: Number(r.prices.FUSO) || 0, TRONTON: Number(r.prices.TRONTON) || 0 }, rateTon: Number(r.pricePerTon) || 0, customerId: r.customerId || '', zona: r.zona || zonaTujuan(r.dest || r.name), overrideId: r.id });
+      map.set(norm(r.name), { name: r.name, origin: r.origin || DEFAULT_ORIGIN, dest: r.dest || r.name, prices: { CDD: Number(r.prices.CDD) || 0, CDDL: Number(r.prices.CDDL) || 0, FUSO: Number(r.prices.FUSO) || 0, TRONTON: Number(r.prices.TRONTON) || 0 }, sewa: r.sewa ? { CDD: Number(r.sewa.CDD) || 0, CDDL: Number(r.sewa.CDDL) || 0, FUSO: Number(r.sewa.FUSO) || 0, TRONTON: Number(r.sewa.TRONTON) || 0 } : null, rateTon: Number(r.pricePerTon) || 0, customerId: r.customerId || '', zona: r.zona || zonaTujuan(r.dest || r.name), overrideId: r.id });
     });
     tombs.forEach(k => { const row = map.get(k); if (row && !row.overrideId) map.delete(k); });
     return [...map.values()];
@@ -1097,6 +1098,7 @@
         const tag = (r) => { r.cancelReason = reason; r.cancelledBy = USER ? USER.name : ''; r.cancelledAt = new Date().toISOString(); };
         d.status = 'batal'; tag(d);
         S.sj.filter(s => s.dispatchId === d.id && s.status !== 'selesai' && s.status !== 'batal').forEach(s => { s.status = 'batal'; tag(s); });
+        S.sj.filter(s => s.dispatchId === d.id && s.status === 'batal').forEach(s => syncSewaDimukaTx(s)); /* v71: mutasi dimuka ikut terbalik */
         save(); go('dispatch'); toast('Penugasan & surat jalan terkait dibatalkan');
       });
     });
@@ -1109,6 +1111,13 @@
   function dispatchForm(d = {}) {
     const isNew = !d.id;
     const orderArmada = (find('orders', d.orderId) || {}).armada || '';
+    /* v71: sewa truk disimpan di SJ terkait; prefill pemilik dari armada & nominal dari rute pesanan.
+       Guard d.id/d.orderId: penugasan BARU tidak boleh mewarisi sewa dari SJ lama yang kebetulan tanpa dispatchId. */
+    const sjEx = (d.id && S.sj.find(x => x.dispatchId === d.id)) || (d.orderId && S.sj.find(x => x.orderId === d.orderId));
+    const ordEx = find('orders', d.orderId);
+    const sewaInit = Object.assign({}, sjEx || {});
+    if (!sewaInit.sewaOwner) { const v = find('vehicles', d.vehicleId); if (v && v.ownerName) sewaInit.sewaOwner = v.ownerName; }
+    if (!sewaInit.sewaNominal && ordEx) { const p = sewaRoutePrice(ordEx.dest, ordEx.customerId, ordEx.armada); if (p) sewaInit.sewaNominal = p; }
     const drvOpts = (arm, sel) => S.users.filter(u => u.role === 'driver' && (!arm || u.armadaType === arm)).map(u => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name)}${u.armadaType ? ' · ' + u.armadaType : ''}${u.phone ? ' · ' + esc(u.phone) : ''}</option>`).join('');
     modal(isNew ? 'Buat Penugasan Driver' : 'Edit Penugasan', `
       <div class="field"><label>Pesanan * (hanya yang Baru / belum ditugaskan)</label><select id="f_order">${S.orders.filter(o => ((o.status === 'baru' || o.status === 'diproses' || o.status === 'menunggu') && !S.dispatches.some(x => x.orderId === o.id && x.status !== 'batal' && x.status !== 'selesai')) || o.id === d.orderId).map(o => `<option value="${o.id}" ${o.id === d.orderId ? 'selected' : ''}>${esc(o.si || o.ref)} — ${esc(custName(o.customerId))} — ${esc(o.dest)}${o.armada ? ' (' + o.armada + ')' : ''}</option>`).join('') || '<option value="">(tidak ada pesanan baru)</option>'}</select></div>
@@ -1117,10 +1126,22 @@
       <div class="field"><label>Armada (plat kendaraan)</label><select id="f_veh"><option value="">—</option>${S.vehicles.map(v => `<option value="${v.id}" ${v.id === d.vehicleId ? 'selected' : ''}>${esc(v.plate)}</option>`).join('')}</select></div>
       <div class="field"><label>Nama Driver (opsional — wajib bila driver luar)</label><input id="f_drvname" value="${esc(d.driverName || '')}" placeholder="mis. Pak Hasan (driver lepas)"></div>
       <div class="field"><label>Jadwal Muat</label><input id="f_when" type="date" value="${d.when || today()}"></div>
+      ${canSewa() ? sewaFormHtml(sewaInit, Number(ordEx?.ongkos) || 0) : ''}
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
       $('#mCancel').onclick = closeModal;
       const refreshDrv = (sel) => { const arm = (find('orders', $('#f_order').value) || {}).armada || ''; $('#f_drv').innerHTML = '<option value="">— Driver luar / tanpa akun —</option>' + drvOpts(arm, sel); };
-      $('#f_order').onchange = () => refreshDrv('');
+      const sewaCalc = canSewa() && $('#sw_owner') ? sewaFormBind(() => Number(find('orders', $('#f_order').value)?.ongkos) || 0) : null;
+      const updSewa = () => {
+        if (!sewaCalc) return;
+        const v = find('vehicles', $('#f_veh').value);
+        if (v && v.ownerName) $('#sw_owner').value = v.ownerName;
+        const ord = find('orders', $('#f_order').value);
+        if (ord) { const p = sewaRoutePrice(ord.dest, ord.customerId, ord.armada); if (p) $('#sw_nominal').value = p; }
+        sewaCalc();
+      };
+      $('#f_order').onchange = () => { refreshDrv(''); updSewa(); };
+      $('#f_veh').onchange = updSewa;
+      if (isNew) updSewa();
       $('#mAddDrv').onclick = () => driverForm(null, () => { const nu = S.users.slice(-1)[0]; refreshDrv(nu && nu.role === 'driver' ? nu.id : ''); });
       $('#mSave').onclick = () => {
         const drvId = $('#f_drv').value; const drvName = $('#f_drvname').value.trim();
@@ -1128,9 +1149,11 @@
         const ord = find('orders', $('#f_order').value);
         if (isNew && orderLocked(ord)) return toast('Pesanan sudah Selesai / Terkirim — tidak bisa ditugaskan lagi', true);
         if (!drvId && !drvName) return toast('Pilih driver terdaftar atau isi nama driver', true);
+        if (sewaCalc && !sewaFormValid()) return;
         const data = { id: d.id || rid('dsp'), no: d.no || DB.nextNo('dispatch', 'TGS-'), orderId: $('#f_order').value, driverId: drvId, driverName: drvName || find('users', drvId)?.name || '', vehicleId: $('#f_veh').value, when: $('#f_when').value, status: d.status || 'pending', confirmAt: d.confirmAt || null, lockDevice: d.lockDevice || null, lockAt: d.lockAt || null };
         if (isNew) { stamp(data); S.dispatches.push(data); advanceOrder(ord, 'diproses'); } else S.dispatches[S.dispatches.findIndex(x => x.id === data.id)] = data;
-        autoSJ(data);
+        const sjRec = autoSJ(data);
+        if (sewaCalc && sjRec) { Object.assign(sjRec, sewaFormRead()); syncSewaDimukaTx(sjRec); }
         save(); closeModal(); go('dispatch'); toast('Penugasan tersimpan');
       };
     });
@@ -1286,6 +1309,7 @@
       if (sjInvoices(s.id).length) return toast('SJ ini sudah ditagih di invoice — batalkan invoice-nya dulu', true);
       cancelForm('Surat Jalan ' + s.no, 'Batalkan surat jalan ini? Data tetap tersimpan dengan status Batal.', (reason) => {
         s.status = 'batal'; s.cancelReason = reason; s.cancelledBy = USER ? USER.name : ''; s.cancelledAt = new Date().toISOString();
+        syncSewaDimukaTx(s); /* v71: mutasi dimuka ikut terbalik */
         save(); go(CUR); toast('Surat jalan dibatalkan');
       });
     });
@@ -1296,6 +1320,7 @@
       if (linked.length) return toast('SJ ini ditagih di invoice ' + linked.map(i => i.no).join(', ') + ' — hapus/edit invoice-nya dulu', true);
       if (!confirm('Hapus surat jalan ' + s.no + '? Foto/video & posisi terkait ikut dihapus.')) return;
       S.sj = S.sj.filter(x => x.id !== id); delete S.positions[id];
+      S.cashTx = S.cashTx.filter(t => !(t.src === 'rentdimuka' && t.refId === id)); /* v71: mutasi dimuka ikut hilang */
       for (const m of await DB.listMedia(id)) await DB.delMedia(m.id);
       save(); go(CUR); toast('Surat jalan dihapus');
     });
@@ -1304,6 +1329,10 @@
     const isNew = !s.id;
     const d = disp || (s.dispatchId ? find('dispatches', s.dispatchId) : null);
     const o = d ? find('orders', d.orderId) : null;
+    /* v71: prefill sewa — pemilik dari plat/armada, nominal dari rute + jenis kendaraan pesanan */
+    const sewaInit = Object.assign({}, s);
+    if (!sewaInit.sewaOwner) { const v = vehByPlate(s.plate || vehPlate(d?.vehicleId)); if (v && v.ownerName) sewaInit.sewaOwner = v.ownerName; }
+    if (!sewaInit.sewaNominal) { const p = sewaRoutePrice(s.dest || o?.dest, s.customerId || o?.customerId, s.armada || o?.armada); if (p) sewaInit.sewaNominal = p; }
     modal(isNew ? 'Buat Surat Jalan' : 'Edit Surat Jalan', `
       <div class="grid g2"><div class="field"><label>No. SJ (otomatis dari sistem)</label><input id="f_no" value="${esc(s.no || '')}" placeholder="otomatis saat disimpan" readonly style="background:#f4f7fb"></div>
       <div class="field"><label>Tanggal</label><input id="f_date" type="date" value="${s.date || today()}"></div></div>
@@ -1319,22 +1348,30 @@
       <div class="field"><label>Rute (Master Ongkos &amp; Rute)</label><select id="f_route"><option value="">—</option>${routeList().map(r => `<option value="${esc(r.name)}" ${norm(r.name) === norm(s.dest || (o ? o.dest : '')) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div></div>
       <div class="field"><label>HP Penerima (WA) — nomor toko tujuan ${(!isNew && !recipientPhoneOf(s)) ? '<span style="color:var(--bad)">⚠ HP penerima belum diisi</span>' : ''}</label><input id="f_recipientPhone" value="${esc(s.recipientPhone || (o ? o.recipientPhone : '') || '')}" placeholder="08xx-xxxx-xxxx (wajib sebelum Dalam Perjalanan)"></div>
       <div class="field"><label>Ongkos Kirim (otomatis dari Pesanan / Master Rute — tidak tampil di driver)</label><input id="f_ongkos" type="number" value="${s.ongkos || destPrice(s.dest || (o ? o.dest : '')) || ''}" ${(s.orderId || o) ? 'readonly style="background:#f4f7fb"' : ''}></div>
+      ${canSewa() ? sewaFormHtml(sewaInit, s.ongkos || destPrice(s.dest || (o ? o.dest : '')) || 0) : ''}
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
+      const sewaCalc = canSewa() && $('#sw_owner') ? sewaFormBind(() => Number($('#f_ongkos').value) || 0) : null;
+      const updSewaOwner = () => { if (!sewaCalc) return; const v = vehByPlate($('#f_plate').value); if (v && v.ownerName) $('#sw_owner').value = v.ownerName; };
       $('#f_drvsel').onchange = () => {
         const u = find('users', $('#f_drvsel').value); if (!u) return;
         $('#f_driver').value = u.name; $('#f_phone').value = u.phone || '';
         if (u.vehicleId) $('#f_plate').value = vehPlate(u.vehicleId);
+        updSewaOwner();
       };
-      $('#f_route').onchange = () => { const r = routeByName($('#f_route').value, s.customerId || o?.customerId); if (r) { $('#f_dest').value = r.name; const arm = s.armada || o?.armada || ''; const p = arm ? (Number(r.prices[arm]) || 0) : 0; if (p) $('#f_ongkos').value = p; } };
-      $('#f_dest').addEventListener('change', () => { const p = destPrice($('#f_dest').value); if (p && !Number($('#f_ongkos').value)) $('#f_ongkos').value = p; });
+      $('#f_plate').addEventListener('change', updSewaOwner);
+      $('#f_route').onchange = () => { const r = routeByName($('#f_route').value, s.customerId || o?.customerId); if (r) { $('#f_dest').value = r.name; const arm = s.armada || o?.armada || ''; const p = arm ? (Number(r.prices[arm]) || 0) : 0; if (p) $('#f_ongkos').value = p; if (sewaCalc) { const sp = arm && r.sewa ? (Number(r.sewa[arm]) || 0) : 0; if (sp) $('#sw_nominal').value = sp; sewaCalc(); } } };
+      $('#f_dest').addEventListener('change', () => { const p = destPrice($('#f_dest').value); if (p && !Number($('#f_ongkos').value)) $('#f_ongkos').value = p; if (sewaCalc) sewaCalc(); });
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => {
         const drvSel = $('#f_drvsel').value;
         const recipientPhone = $('#f_recipientPhone').value.trim();
         if (recipientPhone && !recipientPhoneValid(recipientPhone)) return toast(RECIPIENT_PHONE_MSG, true);
         if (isNew && !recipientPhoneValid(recipientPhone)) return toast('SJ baru wajib mengisi HP Penerima (WA) yang valid sebelum Dalam Perjalanan.', true);
+        if (sewaCalc && !sewaFormValid()) return;
         const data = Object.assign({}, s, { id: s.id || rid('sj'), no: $('#f_no').value.trim() || s.no || DB.nextNo('sj', 'SJ-'), date: $('#f_date').value, customerId: s.customerId || o?.customerId, custName: $('#f_custn').value, ref: $('#f_ref').value, si: $('#f_ref').value, origin: $('#f_origin').value, dest: $('#f_dest').value, cargo: $('#f_cargo').value, plate: $('#f_plate').value, driverId: drvSel || s.driverId || d?.driverId, driverName: $('#f_driver').value, driverPhone: $('#f_phone').value, recipientPhone, routeId: $('#f_route').value, ongkos: Number($('#f_ongkos').value) || 0, dispatchId: d?.id || s.dispatchId, status: s.status || 'jalan' });
+        if (sewaCalc) Object.assign(data, sewaFormRead());
         if (isNew) { S.sj.push(data); if (d) { d.status = 'muat'; save(); } } else S.sj[S.sj.findIndex(x => x.id === data.id)] = data;
+        if (sewaCalc) syncSewaDimukaTx(data);
         const nSync = isNew ? 0 : syncInvoiceFromSJ(data.id);
         save(); closeModal(); go(isDriver() ? 'myjobs' : 'sj'); toast('Surat jalan tersimpan' + (nSync ? ` — ${nSync} invoice terkait ikut diperbarui` : ''));
       };
@@ -1347,6 +1384,7 @@
       <p class="muted">Driver: ${esc(s.driverName || '-')}${s.driverPhone ? ' · HP: ' + esc(s.driverPhone) : ''} · Plat: ${esc(s.plate || '-')}</p>
       <p class="muted">HP Penerima (WA): ${recipientPhoneOf(s) ? '<strong>' + esc(recipientPhoneOf(s)) + '</strong>' : '<span style="color:var(--bad)">⚠ HP penerima belum diisi</span>'}</p>
       <p class="muted">${!isDriver() ? 'Ongkos: ' + rp(s.ongkos) + ' · ' : ''}Status: ${STATUS.sj[s.status][0]} · ${pos ? 'Posisi terakhir ' + new Date(pos.ts).toLocaleString('id-ID') : 'Belum ada posisi'}</p>
+      ${canSewa() && sewaTotal(s) > 0 ? `<p class="muted">Sewa Truk: <strong>${rp(sewaTotal(s))}</strong> (dimuka ${rp(sewaDimukaOf(s))} · dibayar ${rp(rentPaid(s.id))} · sisa <strong>${rp(sewaSisa(s))}</strong>) · Pemilik: ${esc(s.sewaOwner || '-')} · Margin Kotor: ${rp((Number(s.ongkos) || 0) - sewaTotal(s))}</p>` : ''}
       ${!isDriver() && sjInvoices(s.id).length ? `<p class="muted">Ditagih di invoice: <strong>${sjInvoices(s.id).map(i => esc(i.no)).join(', ')}</strong></p>` : ''}
       <div class="row-actions" style="margin:12px 0">
         <button class="btn btn-sm btn-navy" id="dPrint">Cetak Driver</button>
@@ -1398,6 +1436,7 @@
     if (d && dmap[ns]) d.status = dmap[ns];
     const o = find('orders', s.orderId);
     if (o) o.status = ns === 'batal' ? 'batal' : ns === 'selesai' ? 'selesai' : ns;
+    syncSewaDimukaTx(s); /* v71: batal -> mutasi dimuka hilang; aktif lagi -> dipulihkan sesuai nominal & sumber */
     logStatus('koreksi-status-sj', s.no, 'Koreksi status SJ: ' + STATUS.sj[old][0] + ' → ' + STATUS.sj[ns][0] + ' oleh ' + (USER ? USER.name : 'Admin') + '. Alasan: ' + reason);
     save();
   }
@@ -1971,6 +2010,7 @@
   function routeForm(row = null, cb) {
     row = row || {};
     const p = row.prices || {};
+    const sw = row.sewa || {};
     const custOpts = S.customers.map(c => `<option value="${c.id}" ${c.id === row.customerId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     modal(!row.name ? 'Tambah Rute / Ongkir Baru' : 'Edit Rute / Ongkir — ' + row.name, `
     <div class="field"><label>[1] Nama Rute * (wajib)</label><input id="r_name" value="${esc(row.name || '')}" placeholder="mis. DEPO MENGWI / TOKO KARYA ANUGERAH LOMBOK"></div>
@@ -1991,6 +2031,14 @@
         <div class="field"><label>Ongkos TRONTON 23 Ton (Rp) *</label><input id="r_pTRONTON" type="number" value="${p.TRONTON || ''}" placeholder="mis. 11500000"></div>
       </div>
       <div class="field"><label>Harga per Ton (Rp, opsional — otomatis = Ongkos CDD ÷ 8)</label><input id="r_perton" type="number" value="${row.rateTon || ''}" placeholder="otomatis"></div></div>
+    <div class="form-sec"><div class="form-sec-title">[6b] Tarif Sewa Truk per Kendaraan (opsional — boleh kosong/0 dulu, diisi admin)</div>
+      <div class="grid g2">
+        <div class="field"><label>Sewa CDD 8 Ton (Rp)</label><input id="r_sCDD" type="number" value="${sw.CDD || ''}" placeholder="0"></div>
+        <div class="field"><label>Sewa CDDL 10 Ton (Rp)</label><input id="r_sCDDL" type="number" value="${sw.CDDL || ''}" placeholder="0"></div>
+        <div class="field"><label>Sewa FUSO 18 Ton (Rp)</label><input id="r_sFUSO" type="number" value="${sw.FUSO || ''}" placeholder="0"></div>
+        <div class="field"><label>Sewa TRONTON 23 Ton (Rp)</label><input id="r_sTRONTON" type="number" value="${sw.TRONTON || ''}" placeholder="0"></div>
+      </div>
+      <p class="muted">Dipakai otomatis sebagai Nominal Sewa Truk di Penugasan/SJ sesuai rute + jenis kendaraan. Tidak terlihat driver.</p></div>
     <div class="field"><label>[7] Khusus Pelanggan (opsional)</label><select id="r_cust"><option value="">— Semua Pelanggan —</option>${custOpts}</select></div>
     <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-orange" id="mSave">Simpan Rute (1 baris, 4 harga)</button></div>`, () => {
     $('#mCancel').onclick = closeModal;
@@ -2011,7 +2059,7 @@
       const prices = { CDD: Number($('#r_pCDD').value) || 0, CDDL: Number($('#r_pCDDL').value) || 0, FUSO: Number($('#r_pFUSO').value) || 0, TRONTON: Number($('#r_pTRONTON').value) || 0 };
       const kosong = ['CDD', 'CDDL', 'FUSO', 'TRONTON'].filter(k => !prices[k]);
       if (kosong.length) return toast('Wajib isi 4 kolom ongkos — masih kosong: ' + kosong.join(', '), true);
-      const d = { id: row.overrideId || rid('rt'), name, origin: $('#r_origin').value.trim() || DEFAULT_ORIGIN, dest: $('#r_dest').value.trim() || name, prices, pricePerTon: Number($('#r_perton').value) || Math.round(prices.CDD / 8), customerId: $('#r_cust').value, zona: $('#r_zona').value || zonaTujuan(name), format: 2 };
+      const d = { id: row.overrideId || rid('rt'), name, origin: $('#r_origin').value.trim() || DEFAULT_ORIGIN, dest: $('#r_dest').value.trim() || name, prices, sewa: { CDD: Number($('#r_sCDD').value) || 0, CDDL: Number($('#r_sCDDL').value) || 0, FUSO: Number($('#r_sFUSO').value) || 0, TRONTON: Number($('#r_sTRONTON').value) || 0 }, pricePerTon: Number($('#r_perton').value) || Math.round(prices.CDD / 8), customerId: $('#r_cust').value, zona: $('#r_zona').value || zonaTujuan(name), format: 2 };
       if (row.overrideId) { const i = S.routes.findIndex(x => x.id === row.overrideId); if (i >= 0) S.routes[i] = d; else S.routes.push(d); }
       else { S.routes = S.routes.filter(r => !(r.deleted && norm(r.name) === norm(name))); stamp(d); S.routes.push(d); }
       save(); closeModal(); toast('Rute "' + name + '" tersimpan — 1 baris dengan 4 harga armada');
@@ -2565,6 +2613,139 @@
     $('#mSave').onclick = () => { const creditor = $('#d_cred').value.trim(); const principal = Number($('#d_prin').value) || 0; if (!creditor || !principal) return toast('Kreditur & pokok wajib', true); const rec = { id: d.id || rid('dbt'), kind: $('#d_kind').value, creditor, desc: $('#d_desc').value, date: $('#d_date').value, dueDate: $('#d_due').value, principal, paid: Number($('#d_paid').value) || 0 }; if (!d.id) S.debts.push(rec); else S.debts[S.debts.findIndex(x => x.id === rec.id)] = rec; save(); closeModal(); go('debts'); toast('Hutang tersimpan'); };
   }); }
 
+  /* ===================== HUTANG SEWA (v71 Tahap 2) =====================
+     Sewa truk dicatat di SJ (sewaOwner/sewaNominal/sewaMalam/sewaTarifMalam/sewaDimuka).
+     Hutang lahir otomatis bila Sisa Belum Dibayar > 0. Pembayaran = mutasi kas src:'rent'
+     (mengurangi saldo BCA/Kas Kecil + sisa hutang). Perusahaan hanya bayar ke driver —
+     driver yang urus ke pemilik truk. Tidak ada dana operasional / nota BBM.
+     Nominal sewa, pemilik & margin HANYA Admin Utama/Owner (staff & driver tidak melihat;
+     server juga tidak mengirim field ini ke driver). Data lama tanpa field sewa = Rp 0. */
+  const SEWA_MALAM_DEFAULT = 100000;
+  const canSewa = () => isAdmin() || isOwner();
+  const sewaTarifMalam = (s) => (s.sewaTarifMalam === undefined || s.sewaTarifMalam === null || s.sewaTarifMalam === '') ? SEWA_MALAM_DEFAULT : Number(s.sewaTarifMalam) || 0;
+  const sewaMenginap = (s) => (Number(s.sewaMalam) || 0) * sewaTarifMalam(s);
+  const sewaTotal = (s) => (Number(s.sewaNominal) || 0) + sewaMenginap(s);
+  const sewaDimukaOf = (s) => Number(s.sewaDimuka) || 0;
+  const rentPaid = (refId) => (S.cashTx || []).filter(t => t.src === 'rent' && t.refId === refId && t.type === 'out').reduce((a, t) => a + (Number(t.amount) || 0), 0);
+  const sewaSisa = (s) => Math.max(0, sewaTotal(s) - sewaDimukaOf(s) - rentPaid(s.id));
+  const rentDebtSisa = (d) => Math.max(0, (Number(d.nominal) || 0) - rentPaid(d.id));
+  const sewaTrukTotal = () => S.sj.filter(s => s.status !== 'batal').reduce((a, s) => a + sewaSisa(s), 0);
+  const sewaLainTotal = () => (S.rentDebts || []).reduce((a, d) => a + rentDebtSisa(d), 0);
+  const totalHutangSewa = () => sewaTrukTotal() + sewaLainTotal();
+  const ownerNames = () => [...new Set(S.vehicles.map(v => String(v.ownerName || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const ownerDatalist = () => `<datalist id="dl_owner">${ownerNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
+  const vehByPlate = (plate) => S.vehicles.find(v => norm(v.plate) === norm(plate));
+  const sewaRoutePrice = (routeName, customerId, arm) => { const r = routeByName(routeName, customerId); return (r && r.sewa && arm) ? (Number(r.sewa[arm]) || 0) : 0; };
+  /* Blok form sewa bersama (Penugasan & SJ) — hanya dirender untuk Admin Utama/Owner */
+  function sewaFormHtml(s, ongkos) {
+    const total = sewaTotal(s), dimuka = sewaDimukaOf(s);
+    return `<div class="form-sec" id="sewaSec"><div class="form-sec-title">Sewa Truk &amp; Klaim Menginap (khusus kantor — tidak terlihat driver)</div>
+      <div class="grid g2"><div class="field"><label>Pemilik Truk (otomatis dari armada/plat)</label><input id="sw_owner" value="${esc(s.sewaOwner || '')}" list="dl_owner" placeholder="nama pemilik truk">${ownerDatalist()}</div>
+      <div class="field"><label>Nominal Sewa Truk (Rp — otomatis dari rute, bisa diubah)</label><input id="sw_nominal" type="number" value="${s.sewaNominal || ''}" placeholder="0"></div></div>
+      <div class="grid g2"><div class="field"><label>Klaim Menginap — Jumlah Malam (diisi admin)</label><input id="sw_malam" type="number" value="${s.sewaMalam || ''}" placeholder="0"></div>
+      <div class="field"><label>Tarif per Malam (Rp, default 100.000)</label><input id="sw_tarif" type="number" value="${s.sewaTarifMalam != null && s.sewaTarifMalam !== '' ? s.sewaTarifMalam : SEWA_MALAM_DEFAULT}"></div></div>
+      <div class="grid g2"><div class="field"><label>Total Sewa (sewa + menginap)</label><input id="sw_total" value="${rp(total)}" readonly style="background:#f4f7fb"></div>
+      <div class="field"><label>Bayar Dimuka ke Driver (Rp)</label><div style="display:flex;gap:6px"><input id="sw_dimuka" type="number" value="${s.sewaDimuka || ''}" placeholder="0" style="flex:1"><button class="btn btn-sm btn-orange" id="sw_50" type="button" title="Isi setengah Total Sewa sekali klik">50%</button></div>
+      <div id="sw_dimukaAccWrap" style="display:${dimuka > 0 ? 'block' : 'none'};margin-top:6px"><label>Sumber Bayar Dimuka (wajib bila &gt; 0)</label><select id="sw_dimukaAcc"><option value="">— pilih sumber bayar —</option>${S.cashAccounts.filter(a => a.type !== 'besar').map(a => `<option value="${a.id}" ${a.id === s.sewaDimukaAcc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div></div></div>
+      <div class="grid g2"><div class="field"><label>Sisa Belum Dibayar</label><input id="sw_sisa" value="${rp(Math.max(0, total - dimuka))}" readonly style="background:#f4f7fb"></div>
+      <div class="field"><label>Margin Kotor (Ongkir − Total Sewa)</label><input id="sw_margin" value="${rp((Number(ongkos) || 0) - total)}" readonly style="background:#f4f7fb"></div></div>
+      <p class="muted">Perusahaan hanya bayar ke driver — driver yang urus ke pemilik truk. Sisa &gt; 0 otomatis masuk menu Hutang Sewa. Semua rute bisa bayar dimuka.</p></div>`;
+  }
+  function sewaFormBind(getOngkos) {
+    const calc = () => {
+      const total = (Number($('#sw_nominal').value) || 0) + (Number($('#sw_malam').value) || 0) * (Number($('#sw_tarif').value) || 0);
+      const dimuka = Number($('#sw_dimuka').value) || 0;
+      $('#sw_total').value = rp(total);
+      $('#sw_sisa').value = rp(Math.max(0, total - dimuka));
+      $('#sw_margin').value = rp((Number(getOngkos()) || 0) - total);
+      $('#sw_dimukaAccWrap').style.display = dimuka > 0 ? 'block' : 'none';
+    };
+    ['sw_nominal', 'sw_malam', 'sw_tarif', 'sw_dimuka'].forEach(id => $('#' + id).addEventListener('input', calc));
+    $('#sw_50').onclick = () => { const total = (Number($('#sw_nominal').value) || 0) + (Number($('#sw_malam').value) || 0) * (Number($('#sw_tarif').value) || 0); $('#sw_dimuka').value = Math.round(total / 2); calc(); };
+    calc();
+    return calc;
+  }
+  const sewaFormRead = () => ({ sewaOwner: $('#sw_owner').value.trim(), sewaNominal: Number($('#sw_nominal').value) || 0, sewaMalam: Number($('#sw_malam').value) || 0, sewaTarifMalam: $('#sw_tarif').value === '' ? SEWA_MALAM_DEFAULT : Number($('#sw_tarif').value) || 0, sewaDimuka: Number($('#sw_dimuka').value) || 0, sewaDimukaAcc: $('#sw_dimukaAcc').value });
+  /* v71 koreksi Bos: Bayar Dimuka = pembayaran beneran -> mutasi kas keluar otomatis (src 'rentdimuka').
+     Satu mutasi per SJ: berubah nominal/sumber -> dikoreksi; dimuka 0 / SJ batal / dihapus -> mutasi hilang.
+     Terpisah dari pelunasan tombol Bayar (src 'rent') supaya tidak dobel hitung di sisa hutang. */
+  function sewaFormValid() {
+    if ((Number($('#sw_dimuka').value) || 0) > 0 && !$('#sw_dimukaAcc').value) { toast('Pilih Sumber Bayar Dimuka (BCA / Kas Kecil) — wajib bila nominal > 0', true); return false; }
+    return true;
+  }
+  function syncSewaDimukaTx(s) {
+    const i = S.cashTx.findIndex(t => t.src === 'rentdimuka' && t.refId === s.id);
+    const amt = sewaDimukaOf(s);
+    if (!amt || s.status === 'batal' || !s.sewaDimukaAcc) { if (i >= 0) S.cashTx.splice(i, 1); return; }
+    const note = 'Bayar dimuka sewa ' + s.no + ', plat ' + (s.plate || '-') + ', driver ' + (s.driverName || '-') + ', pemilik ' + (s.sewaOwner || '-');
+    if (i >= 0) { const t = S.cashTx[i]; t.amount = amt; t.accountId = s.sewaDimukaAcc; t.date = s.date || today(); t.note = note; }
+    else S.cashTx.push({ id: rid('ctx'), date: s.date || today(), accountId: s.sewaDimukaAcc, type: 'out', amount: amt, note, ref: '', src: 'rentdimuka', refId: s.id });
+  }
+  VIEWS.rentdebts = () => {
+    const rows = S.sj.filter(s => s.status !== 'batal' && sewaTotal(s) > 0).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const trukSisa = sewaTrukTotal(), lainSisa = sewaLainTotal();
+    const lain = (S.rentDebts || []).slice().reverse();
+    const stBadge = (sisa) => sisa > 0 ? '<span class="badge b-belum">Belum Lunas</span>' : '<span class="badge b-lunas">Lunas</span>';
+    return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Sewa Truk Belum Lunas: ${rp(trukSisa)}</div><div class="pill">Sewa Lainnya Belum Lunas: ${rp(lainSisa)}</div><div class="pill">Total: ${rp(trukSisa + lainSisa)}</div><div class="spacer"></div><button class="btn btn-navy btn-sm" id="addRentDebt">+ Hutang Sewa Lainnya</button></div>
+    <div class="section-title" style="margin-top:10px">Sewa Truk per Surat Jalan (otomatis dari penugasan dengan sisa belum dibayar)</div>
+    <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>Tanggal</th><th>No SJ</th><th>Plat</th><th>Driver</th><th>Pemilik</th><th>Rute</th><th class="r">Total Sewa</th><th class="r">Dimuka</th><th class="r">Dibayar</th><th class="r">Sisa</th><th>Status</th><th></th></tr></thead>
+    <tbody>${rows.map(s => { const sisa = sewaSisa(s); return `<tr><td>${fmtDate(s.date)}</td><td><strong>${esc(s.no)}</strong></td><td>${esc(s.plate || '-')}</td><td>${esc(s.driverName || '-')}</td><td>${esc(s.sewaOwner || '-')}</td><td>${esc(s.dest || '-')}</td><td class="money">${rp(sewaTotal(s))}</td><td class="money">${rp(sewaDimukaOf(s))}</td><td class="money">${rp(rentPaid(s.id))}</td><td class="money"><strong>${rp(sisa)}</strong></td><td>${stBadge(sisa)}</td><td>${sisa > 0 ? `<button class="btn btn-sm btn-navy" data-rpay="${s.id}">Bayar</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="12"><div class="empty">Belum ada hutang sewa truk — isi Sewa Truk di Penugasan Driver / Surat Jalan</div></td></tr>'}</tbody></table></div>
+    <div class="section-title" style="margin-top:14px">Hutang Sewa Lainnya (Gudang / Kantor / Alat / Lainnya)</div>
+    <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>Jenis</th><th>Pemilik / Vendor</th><th>Periode</th><th class="r">Nominal</th><th>Jatuh Tempo</th><th class="r">Dibayar</th><th class="r">Sisa</th><th>Status</th><th></th></tr></thead>
+    <tbody>${lain.map(d => { const sisa = rentDebtSisa(d); return `<tr><td><span class="badge b-wait">${esc(d.jenis || 'Lainnya')}</span></td><td><strong>${esc(d.vendor)}</strong></td><td>${esc(d.periode || '-')}</td><td class="money">${rp(d.nominal)}</td><td>${fmtDate(d.dueDate)}</td><td class="money">${rp(rentPaid(d.id))}</td><td class="money"><strong>${rp(sisa)}</strong></td><td>${stBadge(sisa)}</td><td><div class="row-actions">${sisa > 0 ? `<button class="btn btn-sm btn-navy" data-lpay="${d.id}">Bayar</button>` : ''}<button class="btn btn-sm" data-ledit="${d.id}">Edit</button></div></td></tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">Belum ada hutang sewa lainnya</div></td></tr>'}</tbody></table></div>
+    <p class="muted" style="margin-top:8px">Pembayaran (boleh sebagian) mengurangi saldo BCA/Kas Kecil dan sisa hutang. Kas Aman di Kas &amp; Bank otomatis berkurang sebesar total hutang sewa belum lunas.</p>`;
+  };
+  VIEWS.rentdebts_bind = () => {
+    $('#addRentDebt').onclick = () => rentDebtForm();
+    $$('#view [data-rpay]').forEach(b => b.onclick = () => rentPayForm('sj', find('sj', b.dataset.rpay)));
+    $$('#view [data-lpay]').forEach(b => b.onclick = () => rentPayForm('lain', (S.rentDebts || []).find(d => d.id === b.dataset.lpay)));
+    $$('#view [data-ledit]').forEach(b => b.onclick = () => rentDebtForm((S.rentDebts || []).find(d => d.id === b.dataset.ledit)));
+  };
+  function rentPayForm(kind, rec) {
+    if (!rec) return;
+    const sisa = kind === 'sj' ? sewaSisa(rec) : rentDebtSisa(rec);
+    if (sisa <= 0) return toast('Hutang sewa ini sudah lunas', true);
+    const label = kind === 'sj' ? 'Sewa Truk ' + rec.no + (rec.sewaOwner ? ' — ' + rec.sewaOwner : '') : 'Sewa ' + (rec.jenis || 'Lainnya') + ' — ' + rec.vendor;
+    const bankDef = (S.cashAccounts.find(a => a.type === 'bank') || S.cashAccounts[0] || {}).id;
+    modal('Bayar / Pelunasan — ' + label, `
+      <p class="muted">Sisa hutang: <strong>${rp(sisa)}</strong> · Perusahaan bayar ke driver, driver yang urus ke pemilik.</p>
+      <div class="grid g2"><div class="field"><label>Tanggal Bayar</label><input id="rp_date" type="date" value="${today()}"></div>
+      <div class="field"><label>Bayar dari (BCA / Kas Kecil)</label><select id="rp_acc">${S.cashAccounts.filter(a => a.type !== 'besar').map(a => `<option value="${a.id}" ${a.id === bankDef ? 'selected' : ''}>${esc(a.name)} — ${rp(cashSaldo(a))}</option>`).join('')}</select></div></div>
+      <div class="grid g2"><div class="field"><label>Nominal Bayar (Rp — boleh sebagian)</label><input id="rp_amt" type="number" value="${sisa}"></div>
+      <div class="field"><label>No. Referensi (opsional)</label><input id="rp_ref" placeholder="mis. TRX-BCA-00123"></div></div>
+      <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan Pembayaran</button></div>`, () => {
+      $('#mCancel').onclick = closeModal;
+      $('#mSave').onclick = () => {
+        const amount = Number($('#rp_amt').value) || 0;
+        if (!amount) return toast('Isi nominal pembayaran', true);
+        if (amount > sisa) return toast('Nominal melebihi sisa hutang (' + rp(sisa) + ')', true);
+        const date = $('#rp_date').value, accountId = $('#rp_acc').value, ref = $('#rp_ref').value;
+        S.cashTx.push({ id: rid('ctx'), date, accountId, type: 'out', amount, note: 'Bayar hutang sewa: ' + label, ref, src: 'rent', refId: rec.id });
+        save(); closeModal(); go('rentdebts'); toast('Pembayaran sewa tercatat — saldo ' + cashAccName(accountId) + ' & sisa hutang berkurang');
+      };
+    });
+  }
+  function rentDebtForm(d = {}) {
+    const isNew = !d.id;
+    modal(isNew ? 'Tambah Hutang Sewa Lainnya' : 'Edit Hutang Sewa — ' + d.vendor, `
+      <div class="grid g2"><div class="field"><label>Jenis *</label><select id="rd_jenis">${['Gudang', 'Kantor', 'Alat', 'Lainnya'].map(j => `<option ${d.jenis === j ? 'selected' : ''}>${j}</option>`).join('')}</select></div>
+      <div class="field"><label>Nama Pemilik / Vendor *</label><input id="rd_vendor" value="${esc(d.vendor || '')}" placeholder="mis. H. Sanusi (sewa gudang)"></div></div>
+      <div class="grid g2"><div class="field"><label>Periode</label><input id="rd_periode" value="${esc(d.periode || '')}" placeholder="mis. Jan–Des 2027"></div>
+      <div class="field"><label>Jatuh Tempo</label><input id="rd_due" type="date" value="${d.dueDate || ''}"></div></div>
+      <div class="field"><label>Nominal (Rp) *</label><input id="rd_nominal" type="number" value="${d.nominal || ''}"></div>
+      <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
+      $('#mCancel').onclick = closeModal;
+      $('#mSave').onclick = () => {
+        const vendor = $('#rd_vendor').value.trim(); const nominal = Number($('#rd_nominal').value) || 0;
+        if (!vendor || !nominal) return toast('Nama pemilik/vendor & nominal wajib', true);
+        if (!isNew && nominal < rentPaid(d.id)) return toast('Nominal tidak boleh lebih kecil dari yang sudah dibayar (' + rp(rentPaid(d.id)) + ')', true);
+        const rec = { id: d.id || rid('rdb'), jenis: $('#rd_jenis').value, vendor, periode: $('#rd_periode').value.trim(), dueDate: $('#rd_due').value, nominal, date: d.date || today() };
+        if (isNew) { stamp(rec); (S.rentDebts = S.rentDebts || []).push(rec); } else Object.assign(d, rec);
+        save(); closeModal(); go('rentdebts'); toast('Hutang sewa lainnya tersimpan');
+      };
+    });
+  }
+
   /* ===================== KAS & BANK / KAS KECIL / KAS BESAR ===================== */
   const totalOmset = () => S.invoices.reduce((a, b) => a + b.amount, 0);
   function cashSaldo(acc) {
@@ -2596,9 +2777,11 @@
     const piutangOmzet = S.invoices.filter(i => i.status !== 'lunas').reduce((x, i) => x + i.amount, 0);
     const diterima = S.payments.reduce((x, p) => x + (Number(p.amount) || 0), 0);
     const pphDipungut = S.invoices.filter(i => i.status === 'lunas').reduce((x, i) => x + (Number(i.pph23Amt) || 0), 0);
-    /* v70: kartu info Kas Aman — piutang & hutang sewa (sementara Rp 0, belum dicatat, diisi Tahap 2).
-       Hanya tampilan — cashSaldo/totalOmset/data tidak diubah. */
-    const hutangSewa = 0;
+    /* v71 Tahap 2: Kas Aman = Total Kas Riil − SEMUA hutang sewa belum lunas (truk + lainnya).
+       Hanya tampilan — cashSaldo/totalOmset/data tidak diubah. Rincian per SJ/vendor di menu Hutang Sewa. */
+    const hutangSewaTruk = sewaTrukTotal();
+    const hutangSewaLain = sewaLainTotal();
+    const hutangSewa = hutangSewaTruk + hutangSewaLain;
     const kasAman = totalRiil - hutangSewa;
     return `<div class="toolbar"><button class="btn btn-navy" id="cIn">+ Penerimaan</button><button class="btn btn-navy" id="cOut">+ Pengeluaran</button><button class="btn" id="cTrf">⇄ Transfer</button><div class="spacer"></div><button class="btn btn-sm" id="cAddAcc">+ Akun Bank</button></div>
     <div class="grid g3"><div class="card"><div class="section-title">Total Kas Riil</div>
@@ -2613,9 +2796,11 @@
       <div class="row-actions" style="margin-top:8px"><button class="btn btn-sm" data-cacc="${a.id}">Atur Akun${a.type === 'kecil' ? ' / Budget' : ''}</button>${a.type === 'bank' ? `<button class="btn btn-sm btn-danger" data-cadel="${a.id}">Hapus</button>` : ''}</div></div>`; }).join('')}</div>
     <div class="card" style="margin-top:14px"><div class="section-title">Kas Aman &amp; Hutang Sewa</div>
       <table style="margin-top:2px;min-width:0"><tr><td>Piutang (belum dibayar)</td><td class="money right">${rp(piutangOmzet)}</td></tr>
-      <tr><td>Hutang Sewa</td><td class="money right">${rp(hutangSewa)}</td></tr>
+      <tr><td>Pengurang: Hutang Sewa Truk (belum lunas)</td><td class="money right">(${rp(hutangSewaTruk)})</td></tr>
+      <tr><td>Pengurang: Hutang Sewa Lainnya (belum lunas)</td><td class="money right">(${rp(hutangSewaLain)})</td></tr>
+      <tr><td>Total Hutang Sewa belum lunas</td><td class="money right">${rp(hutangSewa)}</td></tr>
       <tr><td><strong>Kas Aman = kas riil − hutang sewa</strong></td><td class="money right"><strong>${rp(kasAman)}</strong></td></tr></table>
-      <p class="muted" style="margin-top:6px">Hutang Sewa belum dicatat (Rp 0) — akan diisi Tahap 2. Kas Aman = Total Kas Riil (bank + kas kecil) dikurangi hutang sewa.</p></div>
+      <p class="muted" style="margin-top:6px">Kas Aman = Total Kas Riil (bank + kas kecil) dikurangi semua hutang sewa belum lunas (truk + lainnya). Rincian per SJ / vendor ada di menu Hutang Sewa.</p></div>
     ${besarAccs.map(a => { const extra = cashSaldo(a) - omzet; return `<div class="card" style="margin-top:14px"><div class="section-title">Total Omzet Invoice (bukan saldo kas)</div>
       <table style="margin-top:2px;min-width:0"><tr><td>Total omzet invoice</td><td class="money right"><strong>${rp(omzet)}</strong></td></tr>
       <tr><td>Sudah diterima (pembayaran bersih)</td><td class="money right">${rp(diterima)}</td></tr>
@@ -2626,7 +2811,7 @@
       <div class="row-actions" style="margin-top:8px"><button class="btn btn-sm" data-cacc="${a.id}">Atur Akun</button></div></div>`; }).join('')}
     <div class="tbl-wrap" style="margin-top:14px"><table><thead><tr><th>Tanggal</th><th>Akun</th><th>Jenis</th><th>Jumlah</th><th>Uraian / Ref</th><th></th></tr></thead>
     <tbody>${tx.slice().reverse().map(t => `<tr><td>${fmtDate(t.date)}</td><td>${esc(cashAccName(t.accountId))}${t.type === 'transfer' ? ' → ' + esc(cashAccName(t.toAccountId)) : ''}</td>
-    <td>${t.type === 'in' ? '<span class="badge b-lunas">Masuk</span>' : t.type === 'out' ? '<span class="badge b-belum">Keluar</span>' : '<span class="badge b-prog">Transfer</span>'}${t.src ? ` <span class="badge b-wait" title="Terintegrasi otomatis">Otomatis: ${t.src === 'payment' ? 'Invoice' : t.src === 'expense' ? 'Biaya' : t.type === 'in' ? 'Pinjaman Masuk' : 'Angsuran Hutang'}</span>` : ''}</td>
+    <td>${t.type === 'in' ? '<span class="badge b-lunas">Masuk</span>' : t.type === 'out' ? '<span class="badge b-belum">Keluar</span>' : '<span class="badge b-prog">Transfer</span>'}${t.src ? ` <span class="badge b-wait" title="Terintegrasi otomatis">Otomatis: ${t.src === 'payment' ? 'Invoice' : t.src === 'expense' ? 'Biaya' : t.src === 'rent' ? 'Hutang Sewa' : t.src === 'rentdimuka' ? 'Dimuka Sewa' : t.type === 'in' ? 'Pinjaman Masuk' : 'Angsuran Hutang'}</span>` : ''}</td>
     <td class="money">${rp(t.amount)}</td><td>${esc(t.note || '')}${t.ref ? ` <span class="muted">(${esc(t.ref)})</span>` : ''}</td>
     <td>${t.src ? '<span class="muted">Kelola di modul asal</span>' : `<button class="btn btn-sm btn-danger" data-ctxdel="${t.id}">Hapus</button>`}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Belum ada transaksi kas</div></td></tr>'}</tbody></table></div>`;
   }
@@ -3102,6 +3287,7 @@
         <div class="arm-head"><strong>🚚 ${esc(r.name)}</strong><span class="badge ${VEH_STATUS[r.status][1]}">${VEH_STATUS[r.status][0]}</span></div>
         <div class="arm-row"><strong>${esc(r.v.plate)}</strong>${r.v.type ? ' | ' + esc(r.v.type) : ''}</div>
         <div class="arm-row">Driver: ${esc(r.driver)} | Muatan: ${r.ton !== '' ? esc(r.ton) + ' Ton' : '-'}</div>
+        ${!isDriver() && r.v.ownerName ? `<div class="arm-row">Pemilik: ${esc(r.v.ownerName)}${r.v.ownerPhone ? ' · ' + esc(r.v.ownerPhone) : ''}</div>` : ''}
         <div class="arm-actions"><button class="btn btn-sm btn-navy" data-vdetail="${r.v.id}">Detail</button><button class="btn btn-sm btn-orange" data-vedit="${r.v.id}">Edit</button>${canDeleteMaster() ? `<button class="btn btn-sm btn-danger" data-vdel="${r.v.id}">Hapus</button>` : ''}</div>
       </div>`).join('') || '<div class="empty">Tidak ada armada cocok</div>'}</div>
     ${pagerHtml(ARM.page, pages, 'data-ap')}`;
@@ -3147,7 +3333,7 @@
     const activeSj = S.sj.filter(s => s.status !== 'selesai' && s.status !== 'batal' && ((v.plate && norm(s.plate) === norm(v.plate)) || S.dispatches.some(d => d.id === s.dispatchId && d.vehicleId === v.id)));
     const row = (l, val) => `<tr><td style="width:40%">${l}</td><td><strong>${esc(val ?? '-')}</strong></td></tr>`;
     modal('Detail Armada — ' + (v.name || v.plate), `
-      <table>${row('Nama Armada', v.name || v.plate)}${row('Nopol', v.plate)}${row('Jenis Kendaraan', v.type)}${row('Status', VEH_STATUS[r.status][0])}${row('Driver', r.driver)}${row('Muatan', r.ton !== '' ? r.ton + ' Ton' : '-')}${v.phone ? row('No. HP', v.phone) : ''}${v.note ? row('Catatan', v.note) : ''}</table>
+      <table>${row('Nama Armada', v.name || v.plate)}${row('Nopol', v.plate)}${row('Jenis Kendaraan', v.type)}${row('Status', VEH_STATUS[r.status][0])}${row('Driver', r.driver)}${row('Muatan', r.ton !== '' ? r.ton + ' Ton' : '-')}${!isDriver() && v.ownerName ? row('Pemilik Truk', v.ownerName) : ''}${!isDriver() && v.ownerPhone ? row('No HP Pemilik', v.ownerPhone) : ''}${v.phone ? row('No. HP', v.phone) : ''}${v.note ? row('Catatan', v.note) : ''}</table>
       ${activeSj.length ? `<div class="section-title" style="margin-top:12px">Pengiriman Aktif</div><table>${activeSj.map(s => `<tr><td>${esc(s.no)}</td><td>${esc(s.origin)} → ${esc(s.dest)}</td><td>${badge(STATUS.sj, s.status)}</td></tr>`).join('')}</table>` : '<p class="muted" style="margin-top:10px">Tidak ada pengiriman aktif untuk armada ini.</p>'}
       <div class="form-actions"><button class="btn" id="mCancel">Tutup</button><button class="btn btn-orange" id="mEdit">Edit</button></div>`, () => {
       $('#mCancel').onclick = closeModal;
@@ -3163,11 +3349,14 @@
       <div class="grid g2"><div class="field"><label>Status</label><select id="v_status">${Object.keys(VEH_STATUS).map(k => `<option value="${k}" ${(v ? vehStatus(v) : 'tersedia') === k ? 'selected' : ''}>${VEH_STATUS[k][0]}</option>`).join('')}</select></div>
       <div class="field"><label>Muatan (Ton)</label><input id="v_ton" type="number" value="${v ? vehTon(v) : ''}" placeholder="mis. 18"></div></div>
       <div class="field"><label>Nama Driver (opsional)</label><input id="v_driver" value="${esc(v?.driverName || '')}" placeholder="mis. Pak Hasan"></div>
+      <div class="grid g2"><div class="field"><label>Pemilik Truk (nama saja)</label><input id="v_owner" value="${esc(v?.ownerName || '')}" list="dl_owner" placeholder="mis. H. Mahmud">${ownerDatalist()}</div>
+      <div class="field"><label>No HP Pemilik (opsional)</label><input id="v_ownerphone" value="${esc(v?.ownerPhone || '')}" placeholder="08xx-xxxx-xxxx"></div></div>
+      <p class="muted">Nama pemilik yang pernah diinput muncul sebagai pilihan — pakai ejaan sama karena hutang sewa dikelompokkan per nama pemilik. Kolom ini tidak terlihat akun driver.</p>
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan</button></div>`, () => {
       $('#mCancel').onclick = closeModal;
       $('#mSave').onclick = () => {
         const p = $('#v_plate').value.trim(); if (!p) return toast('Nopol wajib', true);
-        const data = { name: $('#v_name').value.trim(), plate: p, type: $('#v_type').value.trim(), status: $('#v_status').value, capacity: $('#v_ton').value !== '' ? Number($('#v_ton').value) : '', driverName: $('#v_driver').value.trim() };
+        const data = { name: $('#v_name').value.trim(), plate: p, type: $('#v_type').value.trim(), status: $('#v_status').value, capacity: $('#v_ton').value !== '' ? Number($('#v_ton').value) : '', driverName: $('#v_driver').value.trim(), ownerName: $('#v_owner').value.trim(), ownerPhone: $('#v_ownerphone').value.trim() };
         if (isNew) { S.vehicles.push(Object.assign({ id: rid('v') }, data)); }
         else Object.assign(v, data);
         save(); closeModal(); go('armada'); toast(isNew ? 'Armada ditambahkan' : 'Armada disimpan');
