@@ -2596,6 +2596,10 @@
     const piutangOmzet = S.invoices.filter(i => i.status !== 'lunas').reduce((x, i) => x + i.amount, 0);
     const diterima = S.payments.reduce((x, p) => x + (Number(p.amount) || 0), 0);
     const pphDipungut = S.invoices.filter(i => i.status === 'lunas').reduce((x, i) => x + (Number(i.pph23Amt) || 0), 0);
+    /* v70: kartu info Kas Aman — piutang & hutang sewa (sementara Rp 0, belum dicatat, diisi Tahap 2).
+       Hanya tampilan — cashSaldo/totalOmset/data tidak diubah. */
+    const hutangSewa = 0;
+    const kasAman = totalRiil - hutangSewa;
     return `<div class="toolbar"><button class="btn btn-navy" id="cIn">+ Penerimaan</button><button class="btn btn-navy" id="cOut">+ Pengeluaran</button><button class="btn" id="cTrf">⇄ Transfer</button><div class="spacer"></div><button class="btn btn-sm" id="cAddAcc">+ Akun Bank</button></div>
     <div class="grid g3"><div class="card"><div class="section-title">Total Kas Riil</div>
       <div class="kpi accent"><div class="lbl">Uang yang benar-benar ada (bank + kas kecil)</div><div class="val">${rp(totalRiil)}</div></div>
@@ -2607,6 +2611,11 @@
       <tr><td><strong>Sisa Budget</strong></td><td class="money right" style="color:${(a.budget || 0) - used < 0 ? 'var(--orange)' : 'inherit'}"><strong>${rp((a.budget || 0) - used)}</strong></td></tr></table>` : ''}
       ${a.rekening ? `<p class="muted" style="margin-top:6px">No. Rek: <strong>${esc(a.rekening)}</strong>${a.holder ? ' a.n. ' + esc(a.holder) : ''}</p>` : ''}
       <div class="row-actions" style="margin-top:8px"><button class="btn btn-sm" data-cacc="${a.id}">Atur Akun${a.type === 'kecil' ? ' / Budget' : ''}</button>${a.type === 'bank' ? `<button class="btn btn-sm btn-danger" data-cadel="${a.id}">Hapus</button>` : ''}</div></div>`; }).join('')}</div>
+    <div class="card" style="margin-top:14px"><div class="section-title">Kas Aman &amp; Hutang Sewa</div>
+      <table style="margin-top:2px;min-width:0"><tr><td>Piutang (belum dibayar)</td><td class="money right">${rp(piutangOmzet)}</td></tr>
+      <tr><td>Hutang Sewa</td><td class="money right">${rp(hutangSewa)}</td></tr>
+      <tr><td><strong>Kas Aman = kas riil − hutang sewa</strong></td><td class="money right"><strong>${rp(kasAman)}</strong></td></tr></table>
+      <p class="muted" style="margin-top:6px">Hutang Sewa belum dicatat (Rp 0) — akan diisi Tahap 2. Kas Aman = Total Kas Riil (bank + kas kecil) dikurangi hutang sewa.</p></div>
     ${besarAccs.map(a => { const extra = cashSaldo(a) - omzet; return `<div class="card" style="margin-top:14px"><div class="section-title">Total Omzet Invoice (bukan saldo kas)</div>
       <table style="margin-top:2px;min-width:0"><tr><td>Total omzet invoice</td><td class="money right"><strong>${rp(omzet)}</strong></td></tr>
       <tr><td>Sudah diterima (pembayaran bersih)</td><td class="money right">${rp(diterima)}</td></tr>

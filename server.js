@@ -1003,6 +1003,48 @@ function fixKasPinjaman() {
   console.log('Perbaikan keuangan Tahap 1 (1x): ' + changes.join(' | '));
 }
 
+/* ---------- PERBAIKAN KAS TAHAP 1 SISA (1x, perintah Bos 29 Des 2026, v70) ----------
+   Pembayaran INV-20261203-007 & INV-20261203-010 salah masuk Kas Kecil; harusnya BANK BCA
+   (saldo BCA asli di m-banking Rp 51.861.600). HANYA memindahkan accountId transaksi kas
+   otomatis (src 'payment') milik 2 invoice itu dari akun Kas Kecil ke BANK BCA.
+   Jumlah, tanggal, note, ref, src, refId transaksi TIDAK diubah. TIDAK mengubah invoice,
+   pembayaran lain, biaya, SJ, debts, atau akun kas. Total kas riil tetap (hanya pindah akun).
+   Guard: hanya pindah bila transaksi masih di akun Kas Kecil; bila sudah di BCA / di akun
+   lain / tidak ditemukan, dilewati. Jalan sekali (flag fix_kas_inv007010_done), restart
+   tidak mengulang. Audit Log 1 baris. */
+function fixKasInv007010() {
+  if (state.fix_kas_inv007010_done) return;
+  const changes = [];
+  let moved = 0, total = 0;
+  const bank = (state.cashAccounts || []).find(a => a.type === 'bank' && /bca/i.test(a.name || ''));
+  const kecil = (state.cashAccounts || []).find(a => a.type === 'kecil');
+  if (!bank || !kecil) {
+    changes.push('Akun BANK BCA / Kas Kecil tidak ditemukan — tidak ada perubahan');
+  } else {
+    ['INV-20261203-007', 'INV-20261203-010'].forEach(no => {
+      const inv = (state.invoices || []).find(i => i.no === no);
+      if (!inv) { changes.push(no + ' tidak ditemukan (dilewati)'); return; }
+      const pays = (state.payments || []).filter(p => p.invoiceId === inv.id);
+      if (!pays.length) { changes.push(no + ' belum ada pembayaran (dilewati)'); return; }
+      pays.forEach(p => {
+        const txs = (state.cashTx || []).filter(t => t.src === 'payment' && t.refId === p.id && t.type === 'in');
+        if (!txs.length) { changes.push(no + ' tidak punya mutasi kas (dilewati)'); return; }
+        txs.forEach(t => {
+          if (t.accountId === bank.id) { changes.push(no + ' sudah di ' + bank.name + ' (dilewati)'); return; }
+          if (t.accountId !== kecil.id) { changes.push(no + ' ada di akun lain (' + t.accountId + '), bukan Kas Kecil — dilewati'); return; }
+          t.accountId = bank.id; moved++; total += Number(t.amount) || 0;
+          changes.push(no + ': Rp ' + t.amount + ' pindah ' + kecil.name + ' -> ' + bank.name);
+        });
+      });
+    });
+  }
+  state.fix_kas_inv007010_done = true;
+  if (!Array.isArray(state.statusLog)) state.statusLog = [];
+  state.statusLog.push({ id: 'slog_fixkas70_' + Date.now(), ts: new Date().toISOString(), user: 'Sistem (perbaikan Kas Tahap 1 sisa, perintah Bos 29 Des 2026)', action: 'fix-kas-inv007010', ref: '2 pembayaran invoice', reason: changes.join('; ') + '. Total dipindah Rp ' + total + '. Invoice, pembayaran lain, biaya, SJ tidak diubah; total kas tetap.' });
+  persist();
+  console.log('Perbaikan Kas v70 (1x, ' + moved + ' mutasi, Rp ' + total + '): ' + changes.join(' | '));
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -1018,7 +1060,7 @@ function fixKasPinjaman() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman(); fixKasInv007010();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -1030,7 +1072,7 @@ function fixKasPinjaman() {
     chats = fileRead('chats.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman(); fixKasInv007010();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
