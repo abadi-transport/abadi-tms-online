@@ -2598,7 +2598,7 @@
       <div class="row-actions" style="margin-top:8px"><button class="btn btn-sm" data-cacc="${a.id}">Atur Akun${a.type === 'kecil' ? ' / Budget' : ''}</button>${a.type === 'bank' ? `<button class="btn btn-sm btn-danger" data-cadel="${a.id}">Hapus</button>` : ''}</div></div>`; }).join('')}</div>
     <div class="tbl-wrap" style="margin-top:14px"><table><thead><tr><th>Tanggal</th><th>Akun</th><th>Jenis</th><th>Jumlah</th><th>Uraian / Ref</th><th></th></tr></thead>
     <tbody>${tx.slice().reverse().map(t => `<tr><td>${fmtDate(t.date)}</td><td>${esc(cashAccName(t.accountId))}${t.type === 'transfer' ? ' → ' + esc(cashAccName(t.toAccountId)) : ''}</td>
-    <td>${t.type === 'in' ? '<span class="badge b-lunas">Masuk</span>' : t.type === 'out' ? '<span class="badge b-belum">Keluar</span>' : '<span class="badge b-prog">Transfer</span>'}${t.src ? ` <span class="badge b-wait" title="Terintegrasi otomatis">Otomatis: ${t.src === 'payment' ? 'Invoice' : t.src === 'expense' ? 'Biaya' : 'Angsuran Hutang'}</span>` : ''}</td>
+    <td>${t.type === 'in' ? '<span class="badge b-lunas">Masuk</span>' : t.type === 'out' ? '<span class="badge b-belum">Keluar</span>' : '<span class="badge b-prog">Transfer</span>'}${t.src ? ` <span class="badge b-wait" title="Terintegrasi otomatis">Otomatis: ${t.src === 'payment' ? 'Invoice' : t.src === 'expense' ? 'Biaya' : t.type === 'in' ? 'Pinjaman Masuk' : 'Angsuran Hutang'}</span>` : ''}</td>
     <td class="money">${rp(t.amount)}</td><td>${esc(t.note || '')}${t.ref ? ` <span class="muted">(${esc(t.ref)})</span>` : ''}</td>
     <td>${t.src ? '<span class="muted">Kelola di modul asal</span>' : `<button class="btn btn-sm btn-danger" data-ctxdel="${t.id}">Hapus</button>`}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Belum ada transaksi kas</div></td></tr>'}</tbody></table></div>`;
   }
@@ -2989,7 +2989,7 @@
     ]);
     add('Transaksi Kas', [
       ['Tanggal', 'Akun', 'Jenis', 'Ke Akun', 'Jumlah', 'Uraian', 'Referensi', 'Sumber'],
-      ...S.cashTx.map(t => [t.date, cashAccName(t.accountId), t.type === 'in' ? 'Masuk' : t.type === 'out' ? 'Keluar' : 'Transfer', t.toAccountId ? cashAccName(t.toAccountId) : '', t.amount, t.note || '', t.ref || '', t.src === 'payment' ? 'Otomatis: Invoice' : t.src === 'expense' ? 'Otomatis: Biaya' : t.src === 'debt' ? 'Otomatis: Angsuran Hutang' : 'Manual'])
+      ...S.cashTx.map(t => [t.date, cashAccName(t.accountId), t.type === 'in' ? 'Masuk' : t.type === 'out' ? 'Keluar' : 'Transfer', t.toAccountId ? cashAccName(t.toAccountId) : '', t.amount, t.note || '', t.ref || '', t.src === 'payment' ? 'Otomatis: Invoice' : t.src === 'expense' ? 'Otomatis: Biaya' : t.src === 'debt' ? (t.type === 'in' ? 'Otomatis: Pinjaman Masuk' : 'Otomatis: Angsuran Hutang') : 'Manual'])
     ]);
     add('Opname & Audit', [
       ['No.', 'Tanggal', 'Jenis', 'Petugas', 'Item', 'Sistem', 'Fisik', 'Selisih', 'Disesuaikan', 'Catatan'],

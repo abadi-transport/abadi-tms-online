@@ -971,6 +971,38 @@ function migrateRevokeKarim() {
   state.revoked_karim_v61 = true; persist();
 }
 
+/* ---------- PERBAIKAN KEUANGAN TAHAP 1 (1x, perintah Bos 29 Des 2026) ----------
+   1. Saldo awal BANK BCA Rp 60.000.000 fiktif -> 0.
+   2. Pinjaman DIAN Rp 64.000.000 (2026-11-23) & Rp 41.300.000 (2026-12-02) sudah
+      tercatat di debts tapi belum masuk kas: tambah 2 transaksi kas masuk ke BANK BCA
+      (src 'debt', refId record debts; dicocokkan berdasarkan pokok + tanggal persis).
+   TIDAK mengubah pembayaran, biaya, invoice, SJ, atau record debts itu sendiri.
+   Guard: opening hanya diubah bila bukan 0; kas masuk dilewati bila sudah ada.
+   Jalan sekali (flag fix_kas_pinjaman_done), restart tidak mengulang. Audit Log 1 baris. */
+function fixKasPinjaman() {
+  if (state.fix_kas_pinjaman_done) return;
+  const changes = [];
+  const bank = (state.cashAccounts || []).find(a => a.type === 'bank' && /bca/i.test(a.name || ''));
+  if (!bank) {
+    changes.push('Akun BANK BCA tidak ditemukan — tidak ada perubahan');
+  } else {
+    if (Number(bank.opening) !== 0) { changes.push('Saldo awal ' + bank.name + ' Rp ' + bank.opening + ' (fiktif) -> 0'); bank.opening = 0; }
+    else changes.push('Saldo awal ' + bank.name + ' sudah 0');
+    [{ principal: 64000000, date: '2026-11-23' }, { principal: 41300000, date: '2026-12-02' }].forEach((L, i) => {
+      const d = (state.debts || []).find(x => Number(x.principal) === L.principal && x.date === L.date);
+      if (!d) { changes.push('Pinjaman Rp ' + L.principal + ' tgl ' + L.date + ' tidak ditemukan di debts (dilewati)'); return; }
+      if ((state.cashTx || []).some(t => t.src === 'debt' && t.refId === d.id && t.type === 'in')) { changes.push('Kas masuk pinjaman ' + d.creditor + ' sudah ada (dilewati)'); return; }
+      state.cashTx.push({ id: 'ctx_loan' + (i + 1) + '_fixkas', date: d.date, accountId: bank.id, type: 'in', amount: d.principal, note: 'Pinjaman masuk dari ' + d.creditor + ' — sumber: catatan Hutang/Pinjaman (dana pembayar sewa)', ref: d.id, src: 'debt', refId: d.id });
+      changes.push('Kas masuk BANK BCA: pinjaman ' + d.creditor + ' Rp ' + d.principal + ' tgl ' + d.date);
+    });
+  }
+  state.fix_kas_pinjaman_done = true;
+  if (!Array.isArray(state.statusLog)) state.statusLog = [];
+  state.statusLog.push({ id: 'slog_fixkas_' + Date.now(), ts: new Date().toISOString(), user: 'Sistem (perbaikan keuangan Tahap 1, perintah Bos 29 Des 2026)', action: 'fix-kas-pinjaman', ref: 'BANK BCA + 2 pinjaman', reason: changes.join('; ') + '. Pembayaran, biaya, invoice, SJ tidak diubah.' });
+  persist();
+  console.log('Perbaikan keuangan Tahap 1 (1x): ' + changes.join(' | '));
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -986,7 +1018,7 @@ function migrateRevokeKarim() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -998,7 +1030,7 @@ function migrateRevokeKarim() {
     chats = fileRead('chats.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
