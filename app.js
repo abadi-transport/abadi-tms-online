@@ -629,8 +629,8 @@
       </div>
       <div class="d2-chart"><div class="d2-chart-head"><span class="d2-chart-title">Omzet per Bulan — Tahun ${y}</span><div class="chip-row" style="margin:0"><button class="chip ${DASH_CHART === 'bulan' ? 'active' : ''}" data-chart="bulan">Bulan Ini</button><button class="chip ${DASH_CHART === 'tahun' ? 'active' : ''}" data-chart="tahun">Tahun Ini</button></div></div><div id="dashChart">${dashChartHtml(y, m)}</div></div>
       <div class="d2-grid2">
-        ${finCard('data-go="rkeu"', 'Laba Berjalan', labaBerjalan, 'Pendapatan terkirim − beban', 'green')}
-        ${finCard('data-go="debts"', 'Hutang Ekspedisi', totalHutang, S.debts.length + ' pinjaman aktif', 'purple')}
+        ${finCard('data-go="rkeu"', 'Margin Berjalan', labaBerjalan, 'Pendapatan terkirim − beban tercatat (belum termasuk semua biaya)', 'green')}
+        ${finCard('data-go="debts"', 'Hutang Usaha', totalHutang, S.debts.length + ' pinjaman aktif', 'purple')}
       </div>`;
     } else if (isStaff()) {
       /* Dashboard Admin Terbatas (v58): kartu OPERASIONAL — tanpa laba / total biaya / hutang. */
