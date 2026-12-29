@@ -745,7 +745,9 @@
   function openActions(title, html, binder) {
     modal(title, `<div class="action-list">${html}</div>`, () => {
       binder($('#modalBody'));
-      $$('#modalBody button').forEach(b => b.addEventListener('click', () => setTimeout(closeModal, 0)));
+      /* v72: auto-close HANYA bila daftar Aksi masih tampil. Bila klik membuka modal lain
+         (Edit/Detail/dll yang mengganti isi modal), jangan tutup — dulu form Edit ikut tertutup ("mental"). */
+      $$('#modalBody button').forEach(b => b.addEventListener('click', () => setTimeout(() => { if ($('#modalBody .action-list')) closeModal(); }, 0)));
     });
   }
   function refreshTbl(kind) {
