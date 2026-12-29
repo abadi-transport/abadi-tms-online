@@ -501,6 +501,9 @@
     const v = norm(si); if (!v) return null;
     return S.orders.find(x => x.id !== excludeId && (norm(x.si || x.ref) === v || (x.po && norm(x.po) === v))) || null;
   };
+  /* v73 Tahap 3: Peringatan Double Pesanan — pesanan AKTIF lain (bukan Batal/Selesai) dengan
+     Pelanggan + Tanggal Muat + Rute/Tujuan sama. Semua jenis kendaraan. Hanya peringatan, bukan larangan. */
+  const orderDoubleList = (custId, date, dest, excludeId) => S.orders.filter(x => x.id !== excludeId && x.status !== 'batal' && x.status !== 'selesai' && x.customerId === custId && x.date === date && norm(x.dest) === norm(dest));
   /* Sinkron otomatis SJ -> invoice belum lunas yang menagih SJ ini */
   function syncInvoiceFromSJ(sjId) {
     let n = 0;
@@ -976,6 +979,24 @@
         save(); closeModal(); orderForm(o); toast('🔓 Kunci dibuka — status bisa diubah, tercatat di Audit Log');
       };
       custInfo(); if (isNew) applyRoute(true); else recalc(false);
+      /* v73: panel peringatan double — disisipkan di atas tombol form; isian tidak disentuh sama sekali */
+      let dblConfirmed = null;
+      const showDoubleWarn = (list, sig) => {
+        $('#dblWarn')?.remove();
+        const rows = list.map(x => `<tr><td>${esc(x.si || x.ref || x.id)}</td><td>${esc(custName(x.customerId))}</td><td>${fmtDate(x.date)}</td><td>${esc(x.dest || '-')}</td><td>${esc(x.armada || '-')}</td><td>${badge(STATUS.order, x.status)}</td></tr>`).join('');
+        const div = document.createElement('div');
+        div.id = 'dblWarn';
+        div.className = 'card';
+        div.style.cssText = 'background:#F5F7FA;border:1px solid #FF7A00;margin-bottom:12px';
+        div.innerHTML = `<div class="section-title" style="color:#FF7A00">⚠ Kemungkinan Double Pesanan</div>
+          <p class="muted">Ada pesanan aktif lain dengan Pelanggan + Tanggal Muat + Rute/Tujuan yang sama. Ini peringatan, bukan larangan — pesanan kembar yang memang sengaja tetap bisa disimpan.</p>
+          <div class="tbl-wrap" style="min-width:0"><table style="min-width:0"><thead><tr><th>No Pesanan</th><th>Pelanggan</th><th>Tgl Muat</th><th>Rute/Tujuan</th><th>Kendaraan</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="form-actions"><button class="btn" id="dblBack" type="button">Batal, Cek Dulu</button><button class="btn btn-orange" id="dblGo" type="button">Tetap Simpan</button></div>`;
+        const actions = $('#modalBody .form-actions');
+        actions.parentNode.insertBefore(div, actions);
+        $('#dblBack').onclick = () => div.remove();
+        $('#dblGo').onclick = () => { dblConfirmed = sig; div.remove(); $('#mSave').click(); };
+      };
       $('#mSave').onclick = () => {
         const si = $('#f_si').value.trim(); if (!si) return toast('No PO / Ref (No SI dari TRITEGUH) wajib diisi', true);
         const dup = orderDup(si, o.id);
@@ -1001,6 +1022,10 @@
         const recipientPhone = $('#f_recipientPhone').value.trim();
         if (recipientPhone && !recipientPhoneValid(recipientPhone)) return toast(RECIPIENT_PHONE_MSG, true);
         if (status === 'jalan' && !recipientPhoneValid(recipientPhone)) return toast('Isi HP Penerima (WA) yang valid sebelum status Dalam Perjalanan.', true);
+        /* v73: peringatan double pesanan (pesanan baru, atau edit yang jadi sama dengan pesanan aktif lain; diri sendiri dikecualikan) */
+        const dbl = orderDoubleList(custId, $('#f_date').value, dest, o.id);
+        const dblSig = custId + '|' + $('#f_date').value + '|' + norm(dest);
+        if (dbl.length && dblConfirmed !== dblSig) { showDoubleWarn(dbl, dblSig); return; }
         const data = Object.assign({}, o, { id: o.id || rid('ord'), ref: si, si, date: $('#f_date').value, arrive: $('#f_arrive').value, top: Number($('#f_top').value) || 30, customerId: custId, qty: $('#f_qty').value, origin: $('#f_origin').value, dest, destFull: $('#f_destfull').value || dest, armada: arm, zona: (rtSel && rtSel.zona) || zonaTujuan(dest), status, ongkos, recipientPhone });
         if (isNew) { stamp(data); S.orders.push(data); sjForOrder(data); }
         else {
