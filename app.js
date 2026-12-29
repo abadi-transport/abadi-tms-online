@@ -2587,15 +2587,34 @@
   function cashView() {
     const accs = S.cashAccounts;
     const tx = S.cashTx;
+    /* v68: pisahkan saldo kas riil (bank + kas kecil) dari info omzet invoice (akun 'besar').
+       Hanya tampilan — cashSaldo/totalOmset/data tidak diubah. */
+    const realAccs = accs.filter(a => a.type !== 'besar');
+    const besarAccs = accs.filter(a => a.type === 'besar');
+    const totalRiil = realAccs.reduce((x, a) => x + cashSaldo(a), 0);
+    const omzet = totalOmset();
+    const piutangOmzet = S.invoices.filter(i => i.status !== 'lunas').reduce((x, i) => x + i.amount, 0);
+    const diterima = S.payments.reduce((x, p) => x + (Number(p.amount) || 0), 0);
+    const pphDipungut = S.invoices.filter(i => i.status === 'lunas').reduce((x, i) => x + (Number(i.pph23Amt) || 0), 0);
     return `<div class="toolbar"><button class="btn btn-navy" id="cIn">+ Penerimaan</button><button class="btn btn-navy" id="cOut">+ Pengeluaran</button><button class="btn" id="cTrf">⇄ Transfer</button><div class="spacer"></div><button class="btn btn-sm" id="cAddAcc">+ Akun Bank</button></div>
-    <div class="grid g3">${accs.map(a => { const saldo = cashSaldo(a); const used = a.type === 'kecil' ? cashUsed(a) : 0; return `<div class="card"><div class="section-title">${esc(a.name)}</div>
-      <div class="kpi ${a.type === 'besar' ? 'accent' : ''}"><div class="lbl">Saldo ${a.type === 'besar' ? '(Total Omset + mutasi)' : ''}</div><div class="val">${rp(saldo)}</div></div>
-      ${a.type === 'kecil' ? `<table style="margin-top:8px"><tr><td>Budget ${periodLabel[a.period] || 'Bulanan'}</td><td class="money right">${rp(a.budget || 0)}</td></tr>
+    <div class="grid g3"><div class="card"><div class="section-title">Total Kas Riil</div>
+      <div class="kpi accent"><div class="lbl">Uang yang benar-benar ada (bank + kas kecil)</div><div class="val">${rp(totalRiil)}</div></div>
+      <p class="muted" style="margin-top:6px">${realAccs.map(a => esc(a.name)).join(' + ') || 'Belum ada akun kas/bank'}</p></div>
+    ${realAccs.map(a => { const saldo = cashSaldo(a); const used = a.type === 'kecil' ? cashUsed(a) : 0; return `<div class="card"><div class="section-title">${esc(a.name)}</div>
+      <div class="kpi"><div class="lbl">Saldo</div><div class="val">${rp(saldo)}</div></div>
+      ${a.type === 'kecil' ? `<table style="margin-top:8px;min-width:0"><tr><td>Budget ${periodLabel[a.period] || 'Bulanan'}</td><td class="money right">${rp(a.budget || 0)}</td></tr>
       <tr><td>Terpakai periode ini</td><td class="money right">(${rp(used)})</td></tr>
       <tr><td><strong>Sisa Budget</strong></td><td class="money right" style="color:${(a.budget || 0) - used < 0 ? 'var(--orange)' : 'inherit'}"><strong>${rp((a.budget || 0) - used)}</strong></td></tr></table>` : ''}
-      ${a.type === 'besar' ? `<p class="muted" style="margin-top:6px">Basis otomatis: total omzet invoice ${rp(totalOmset())}.</p>` : ''}
       ${a.rekening ? `<p class="muted" style="margin-top:6px">No. Rek: <strong>${esc(a.rekening)}</strong>${a.holder ? ' a.n. ' + esc(a.holder) : ''}</p>` : ''}
       <div class="row-actions" style="margin-top:8px"><button class="btn btn-sm" data-cacc="${a.id}">Atur Akun${a.type === 'kecil' ? ' / Budget' : ''}</button>${a.type === 'bank' ? `<button class="btn btn-sm btn-danger" data-cadel="${a.id}">Hapus</button>` : ''}</div></div>`; }).join('')}</div>
+    ${besarAccs.map(a => { const extra = cashSaldo(a) - omzet; return `<div class="card" style="margin-top:14px"><div class="section-title">Total Omzet Invoice (bukan saldo kas)</div>
+      <table style="margin-top:2px;min-width:0"><tr><td>Total omzet invoice</td><td class="money right"><strong>${rp(omzet)}</strong></td></tr>
+      <tr><td>Sudah diterima (pembayaran bersih)</td><td class="money right">${rp(diterima)}</td></tr>
+      ${pphDipungut > 0 ? `<tr><td>PPh 23 dipungut (invoice lunas)</td><td class="money right">${rp(pphDipungut)}</td></tr>` : ''}
+      <tr><td>Piutang (belum dibayar)</td><td class="money right" style="color:var(--orange)">${rp(piutangOmzet)}</td></tr>
+      ${extra !== 0 ? `<tr><td>Tambahan/mutasi manual akun</td><td class="money right">${rp(extra)}</td></tr>` : ''}</table>
+      <p class="muted" style="margin-top:6px">Akun "${esc(a.name)}" mencatat total tagihan invoice, bukan uang di kas. Jangan dijumlahkan dengan saldo bank/kas kecil di atas.</p>
+      <div class="row-actions" style="margin-top:8px"><button class="btn btn-sm" data-cacc="${a.id}">Atur Akun</button></div></div>`; }).join('')}
     <div class="tbl-wrap" style="margin-top:14px"><table><thead><tr><th>Tanggal</th><th>Akun</th><th>Jenis</th><th>Jumlah</th><th>Uraian / Ref</th><th></th></tr></thead>
     <tbody>${tx.slice().reverse().map(t => `<tr><td>${fmtDate(t.date)}</td><td>${esc(cashAccName(t.accountId))}${t.type === 'transfer' ? ' → ' + esc(cashAccName(t.toAccountId)) : ''}</td>
     <td>${t.type === 'in' ? '<span class="badge b-lunas">Masuk</span>' : t.type === 'out' ? '<span class="badge b-belum">Keluar</span>' : '<span class="badge b-prog">Transfer</span>'}${t.src ? ` <span class="badge b-wait" title="Terintegrasi otomatis">Otomatis: ${t.src === 'payment' ? 'Invoice' : t.src === 'expense' ? 'Biaya' : t.type === 'in' ? 'Pinjaman Masuk' : 'Angsuran Hutang'}</span>` : ''}</td>
