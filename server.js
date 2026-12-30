@@ -495,7 +495,7 @@ function mergeState(incoming, user, deviceId) {
     if (old && (u.pin === undefined || u.pin === null || u.pin === '')) u.pin = old.pin;
     if (u.pin && !isHashedPin(u.pin)) u.pin = hashPin(u.pin);
     if (old) {
-      if (u.sessEpoch === undefined) u.sessEpoch = old.sessEpoch || 0;
+      if (u.sessEpoch === undefined && old.sessEpoch !== undefined) u.sessEpoch = old.sessEpoch; /* v76: jangan tambah epoch baru ke users lama (memicu render ulang palsu di perangkat lain) */
       if (u.pin !== old.pin) u.sessEpoch = (old.sessEpoch || 0) + 1;
     }
     return u;

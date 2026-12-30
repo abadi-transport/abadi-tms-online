@@ -312,6 +312,7 @@
   /* ---------- router ---------- */
   const VIEWS = {};
   let CUR = 'dashboard';
+  let QUIET = false; /* v76: refresh senyap (data remote masuk) — tanpa animasi ulang, tanpa menutup sidebar */
   function go(v) {
     if (USER && USER.active === false) { DB.logout(); return; }
     if (!canView(v)) { toast('Anda tidak punya akses', true); const first = navFor(USER)[0]; v = first ? first[0] : 'dashboard'; if (!canView(v)) { $('#view').innerHTML = '<div class="empty">Tidak ada akses. Hubungi Admin 1.</div>'; return; } }
@@ -321,16 +322,23 @@
   function renderView(v) {
     CUR = v;
     liveDestroy();
-    NAV_OPEN = (NAV_CATS.find(c => c.ids.includes(v)) || {}).id || null;
+    if (!QUIET) NAV_OPEN = (NAV_CATS.find(c => c.ids.includes(v)) || {}).id || null;
     syncNav();
     const label = ((USER && navFor(USER).find(n => n[0] === v)) || NAV_ADMIN.find(n => n[0] === v) || NAV_DRIVER.find(n => n[0] === v) || ['', v])[1];
     $('#pageTitle') && ($('#pageTitle').textContent = label);
-    $('.sidebar')?.classList.remove('open'); closeScrim();
+    if (!QUIET) { $('.sidebar')?.classList.remove('open'); closeScrim(); }
     const grp = NAV_GROUP[v] || 'LAINNYA / MASTER';
     const crumb = v === 'dashboard' ? 'Home' : `Home / ${grp} / ${label}`;
     const view = $('#view');
     view.innerHTML = `<div class="page-head"><h1 class="page-title">${esc(label)}</h1><div class="breadcrumb">${esc(crumb)}</div></div>` + (VIEWS[v] ? VIEWS[v]() : '<div class="empty">Tidak tersedia</div>');
-    view.classList.remove('v-anim'); void view.offsetWidth; view.classList.add('v-anim');
+    if (QUIET) {
+      /* v76: matikan animasi CSS (rise/v-anim) saat refresh senyap — halaman tidak "bergerak sendiri" */
+      if (!document.querySelector('#quietStyle')) { const st = document.createElement('style'); st.id = 'quietStyle'; st.textContent = '.view.quiet *{animation:none!important;transition:none!important}'; document.head.appendChild(st); }
+      view.classList.add('quiet');
+    } else {
+      view.classList.remove('quiet');
+      view.classList.remove('v-anim'); void view.offsetWidth; view.classList.add('v-anim');
+    }
     if (VIEWS[v + '_bind']) VIEWS[v + '_bind']();
     checkDriverNotify(); startAutoGPS(); refreshChatBadges(false);
   }
@@ -736,8 +744,10 @@
     });
     countUps();
   };
-  /* Count-up angka KPI 0 → nilai asli, 600ms (tampilan saja, data tidak berubah) */
+  /* Count-up angka KPI 0 → nilai asli, 600ms (tampilan saja, data tidak berubah).
+     v76: saat refresh senyap, langsung set nilai akhir — animasi hanya sekali saat pertama masuk. */
   function countUps() {
+    if (QUIET) { $$('#view [data-cu]').forEach(el => { el.textContent = (el.dataset.prefix || '') + (Number(el.dataset.cu) || 0).toLocaleString('id-ID'); }); return; }
     $$('#view [data-cu]').forEach(el => {
       const target = Number(el.dataset.cu) || 0, prefix = el.dataset.prefix || '';
       const t0 = performance.now(), dur = 600;
@@ -1214,6 +1224,7 @@
     const ordEx = find('orders', d.orderId);
     const sewaInit = Object.assign({}, sjEx || {});
     if (!sewaInit.sewaOwner) { const v = find('vehicles', d.vehicleId); if (v && v.ownerName) sewaInit.sewaOwner = v.ownerName; }
+    const vCur = find('vehicles', d.vehicleId); if (vCur && vCur.ownerName) sewaInit.sewaOwner = vCur.ownerName; /* v76: edit selalu menampilkan pemilik armada terkini */
     if (!sewaInit.sewaNominal && ordEx) { const p = sewaRoutePrice(ordEx.dest, ordEx.customerId, ordEx.armada); if (p) sewaInit.sewaNominal = p; }
     const drvOpts = (arm, sel) => S.users.filter(u => u.role === 'driver' && (!arm || u.armadaType === arm)).map(u => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name)}${u.armadaType ? ' · ' + u.armadaType : ''}${u.phone ? ' · ' + esc(u.phone) : ''}</option>`).join('');
     modal(isNew ? 'Buat Penugasan Driver' : 'Edit Penugasan', `
@@ -3919,13 +3930,19 @@
     });
   }).catch(() => { toast('Gagal terhubung ke server — periksa internet', true); afterSplash(() => { $('#login').classList.remove('hidden'); initLogin(); }); });
 
-  /* perubahan dari perangkat lain: segarkan tampilan otomatis (real-time) */
-  window.addEventListener('remote-update', () => {
+  /* perubahan dari perangkat lain: segarkan tampilan otomatis (real-time).
+     v76: update posisi GPS saja (non-struktural) TIDAK render ulang; perubahan data lain
+     dirender senyap — sidebar tetap terbuka, tanpa animasi ulang, scroll dipertahankan,
+     modal/form yang terbuka tidak disentuh (guard di bawah). */
+  window.addEventListener('remote-update', (e) => {
     if (!USER) return;
     USER = S.users.find(u => u.id === S.session) || USER;
     if ($('#shell').classList.contains('hidden') || !$('#modal').classList.contains('hidden')) return;
     if (CUR === 'tracking' && TRACK_REFRESH) { TRACK_REFRESH(); return; }
-    go(CUR);
+    if (e.detail && e.detail.structural === false) return;
+    const view = $('#view'); const scroll = view.scrollTop;
+    QUIET = true; try { renderView(CUR); } finally { QUIET = false; }
+    view.scrollTop = scroll;
   });
   window.addEventListener('sync-error', (e) => toast('Gagal menyimpan ke server: ' + e.detail, true));
 

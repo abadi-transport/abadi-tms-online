@@ -44,8 +44,10 @@ const DB = (() => {
   async function changePin(oldPin, newPin) { return api('/api/pin', 'POST', { old: oldPin, new: newPin }); }
 
   /* ---- sinkronisasi perubahan ke server (debounce) ---- */
+  let dirty = false; /* v76: ada perubahan lokal yang belum terkirim */
   function save() {
     if (!authed) return;
+    dirty = true;
     clearTimeout(pushT);
     pushT = setTimeout(push, 350);
   }
@@ -53,7 +55,10 @@ const DB = (() => {
     if (!authed) return;
     try { const d = await api('/api/state', 'PUT', { state, rev }); rev = d.rev; }
     catch (e) { window.dispatchEvent(new CustomEvent('sync-error', { detail: e.message })); }
+    finally { dirty = false; }
   }
+  /* v76: sidik jari data struktural (tanpa posisi GPS) — update posisi saja tidak perlu render ulang */
+  const sig = (s) => { const c = Object.assign({}, s); delete c.positions; delete c.session; return JSON.stringify(c); };
   window.addEventListener('beforeunload', () => {
     if (!authed || !pushT) return;
     clearTimeout(pushT);
@@ -71,7 +76,10 @@ const DB = (() => {
       /* chat pelanggan-driver-kantor: beri tahu app agar segarkan badge / jendela chat */
       if (m.type === 'chat') { window.dispatchEvent(new CustomEvent('chat-update', { detail: { sjId: m.sjId } })); return; }
       if (m.type !== 'update' || m.origin === clientId) return;
-      try { const d = await api('/api/state'); if (d.ok) { applyState(d.state); rev = d.rev; window.dispatchEvent(new CustomEvent('remote-update')); } } catch {}
+      /* v76: jangan timpa perubahan lokal yang belum terkirim (save debounce 350ms) —
+         dulu update GPS driver tepat saat admin menyimpan membuat isian (mis. Pemilik Truk) hilang. */
+      if (dirty) return;
+      try { const d = await api('/api/state'); if (d.ok) { const before = sig(state); applyState(d.state); rev = d.rev; window.dispatchEvent(new CustomEvent('remote-update', { detail: { structural: before !== sig(state) } })); } } catch {}
     };
     /* Bila koneksi SSE putus (server restart / sesi dicabut), cek sesi; 401 -> muat ulang ke login. */
     es.onerror = async () => { try { const r = await fetch('/api/state', { headers: { 'X-Client-Id': clientId } }); if (r.status === 401 && authed) location.reload(); } catch {} };
