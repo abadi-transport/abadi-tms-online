@@ -225,7 +225,7 @@ function logChatActivity(action, sj, who, reason) {
 /* ---------- state untuk klien (PIN tidak pernah dikirim; driver tanpa data keuangan) ---------- */
 /* v71 Tahap 2: field sewa truk di SJ — RAHASIA kantor, tidak pernah dikirim ke driver.
    Pemilik truk & tarif sewa rute juga disembunyikan dari driver (server-side, bukan hanya UI). */
-const SEWA_FIELDS = ['sewaOwner', 'sewaNominal', 'sewaMalam', 'sewaTarifMalam', 'sewaDimuka', 'sewaDimukaAcc'];
+const SEWA_FIELDS = ['sewaOwner', 'sewaNominal', 'sewaMalam', 'sewaTarifMalam', 'sewaDimuka', 'sewaDimukaAcc', 'bukti'];
 const stripSewa = (s) => { const c = Object.assign({}, s); SEWA_FIELDS.forEach(k => delete c[k]); return c; };
 function clientState(user) {
   const out = JSON.parse(JSON.stringify(state));
