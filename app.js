@@ -504,6 +504,19 @@
   /* v73 Tahap 3: Peringatan Double Pesanan — pesanan AKTIF lain (bukan Batal/Selesai) dengan
      Pelanggan + Tanggal Muat + Rute/Tujuan sama. Semua jenis kendaraan. Hanya peringatan, bukan larangan. */
   const orderDoubleList = (custId, date, dest, excludeId) => S.orders.filter(x => x.id !== excludeId && x.status !== 'batal' && x.status !== 'selesai' && x.customerId === custId && x.date === date && norm(x.dest) === norm(dest));
+  /* v75 Tahap 4: ubah ongkos manual terkontrol — HANYA Admin Utama/Owner (server juga menolak role lain).
+     Tercatat permanen: ongkos asal master, ongkos baru, alasan (wajib, internal), petugas, waktu; riwayat tidak hilang.
+     Pesanan lama yang ongkosnya beda dari master TANPA catatan dibiarkan apa adanya (tidak dikarang alasannya). */
+  const canOverrideOngkos = () => isAdmin() || isOwner();
+  const ovOf = (o) => (o && o.ongkosOverride && Array.isArray(o.ongkosOverride.riwayat) && o.ongkosOverride.riwayat.length) ? o.ongkosOverride : null;
+  function ongkosInfoModal(o) {
+    const ov = ovOf(o); if (!ov) return;
+    const rows = ov.riwayat.map((h, i) => `<tr><td>${i + 1}</td><td>${rp(h.dari)} → <strong>${rp(h.ke)}</strong></td><td>${esc(h.alasan)}</td><td>${esc(h.oleh)}</td><td>${new Date(h.ts).toLocaleString('id-ID')}</td></tr>`).join('');
+    modal('Riwayat Ubah Ongkos — ' + (o.si || o.ref || o.id), `
+      <p class="muted">Ongkos asal Master Rute: <strong>${rp(ov.asal)}</strong> · Ongkos sekarang: <strong>${rp(o.ongkos)}</strong>. Alasan hanya internal — tidak tampil di invoice/SJ/dokumen pelanggan &amp; driver.</p>
+      <div class="tbl-wrap" style="min-width:0"><table style="min-width:0"><thead><tr><th>#</th><th>Perubahan</th><th>Alasan</th><th>Oleh</th><th>Waktu</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="form-actions"><button class="btn" id="mCancel">Tutup</button></div>`, () => { $('#mCancel').onclick = closeModal; });
+  }
   /* Sinkron otomatis SJ -> invoice belum lunas yang menagih SJ ini */
   function syncInvoiceFromSJ(sjId) {
     let n = 0;
@@ -850,15 +863,17 @@
   }
   /* Ongkir per baris dari SJ asli (bukan Rp 0); kosong tampil "-" */
   const ordOngkir = (o) => { const s = ordSJ(o); const v = s ? (Number(s.ongkos) || 0) : (Number(o.ongkos) || 0); return v || 0; };
+  /* v75: tanda kecil "Ongkos diubah" — klik/hover menampilkan ongkos asal, ongkos baru, alasan (internal, bukan driver) */
+  const ovMark = (o) => { const ov = ovOf(o); if (!ov || isDriver()) return ''; const last = ov.riwayat[ov.riwayat.length - 1]; return ` <span class="badge b-wait" data-onginfo="${o.id}" style="cursor:pointer" title="Ongkos asal: ${rp(ov.asal)} → sekarang: ${rp(o.ongkos)} · Alasan: ${esc(last.alasan)}">Ongkos diubah</span>`; };
   function ordersTableHtml() {
     const rows = ordersFiltered(), slice = pageSlice('orders', rows);
     const showOngkos = !isDriver();
     const base = (TBL.orders.page - 1) * perOf('orders', rows.length);
     const emptyMsg = TBL.orders.tab === 'aktif' ? 'Tidak ada pesanan aktif. Semua sudah terkirim dan pindah ke Surat Jalan & Invoice.' : 'Tidak ada data cocok';
     const tr = slice.map((o, i) => { const ong = ordOngkir(o);
-      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-odetail', o.id, o.si || o.ref || '-')}</td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td><td>${esc(o.dest || '-')}</td>${showOngkos ? `<td class="money">${ong ? rp(ong) : '<span class="muted">-</span>'}</td>` : ''}<td>${badge(STATUS.order, o.status)}</td><td>${isDriver() ? '' : actBtn('orders', o.id)}</td></tr>`; }).join('');
+      return `<tr class="rise" style="animation-delay:${i * 50}ms">${noCell(base + i + 1)}<td>${linkBtn('data-odetail', o.id, o.si || o.ref || '-')}</td><td>${fmtDate(o.date)}</td><td>${esc(custName(o.customerId))}</td><td>${esc(o.dest || '-')}</td>${showOngkos ? `<td class="money">${ong ? rp(ong) : '<span class="muted">-</span>'}${ovMark(o)}</td>` : ''}<td>${badge(STATUS.order, o.status)}</td><td>${isDriver() ? '' : actBtn('orders', o.id)}</td></tr>`; }).join('');
     const mc = slice.map((o, i) => { const ong = ordOngkir(o);
-      return mCard(base + i + 1, badge(STATUS.order, o.status), `<strong>${esc(o.dest || '-')}</strong>${showOngkos ? ' · ' + (ong ? rp(ong) : '-') : ''}`, `${fmtDate(o.date)} · ${esc(custName(o.customerId))}`, isDriver() ? '' : actBtn('orders', o.id)); }).join('');
+      return mCard(base + i + 1, badge(STATUS.order, o.status), `<strong>${esc(o.dest || '-')}</strong>${showOngkos ? ' · ' + (ong ? rp(ong) : '-') : ''}${showOngkos ? ovMark(o) : ''}`, `${fmtDate(o.date)} · ${esc(custName(o.customerId))}`, isDriver() ? '' : actBtn('orders', o.id)); }).join('');
     return `<div class="tbl-wrap gf-wrap"><table class="gf-table"><thead><tr><th>No</th><th>No Pesanan SI</th><th>Tanggal</th><th>Pelanggan</th><th>Tujuan</th>${showOngkos ? '<th>Ongkir</th>' : ''}<th>Status</th><th>Aksi</th></tr></thead>
       <tbody>${tr || `<tr><td colspan="8"><div class="empty">${emptyMsg}</div></td></tr>`}</tbody></table>
       <div class="m-cards">${mc || `<div class="empty">${emptyMsg}</div>`}</div></div>${gfPager('orders', rows.length)}`;
@@ -907,6 +922,7 @@
   function bindOrdActions(root) {
     if (isDriver()) return;
     $$('[data-edit]', root).forEach(b => b.onclick = () => orderForm(find('orders', b.dataset.edit)));
+    $$('[data-onginfo]', root).forEach(b => b.onclick = () => ongkosInfoModal(find('orders', b.dataset.onginfo))); /* v75 */
     $$('[data-ocancel]', root).forEach(b => b.onclick = () => {
       const o = find('orders', b.dataset.ocancel);
       cancelForm('Pesanan ' + (o.si || o.ref), 'Batalkan pesanan ini? Penugasan driver & surat jalan terkait yang belum selesai akan IKUT DIBATALKAN otomatis.', (reason) => {
@@ -962,6 +978,8 @@
       <div class="card" style="background:#f7f9fc;margin-bottom:12px">
         <div id="f_ongkirCalc" class="money" style="font-size:13px;line-height:1.7"></div>
         <div class="field" style="margin-top:8px"><label>Ongkos Total (Rp) — OTOMATIS dari Master Rute, tidak bisa diketik manual</label><input id="f_ongkos" type="number" value="${o.ongkos || ''}" readonly style="background:#f4f7fb"></div>
+        <div id="f_ongkosNote" class="muted" style="margin-top:4px"></div>
+        ${canOverrideOngkos() ? '<button class="btn btn-sm btn-orange" id="mOngkos" type="button" style="margin-top:6px">Ubah Ongkos</button>' : ''}
       </div>
       ${isNew ? '' : `<div class="field"><label>Status Pengiriman ${locked ? '🔒 (Selesai / Terkirim — DIKUNCI)' : '(tidak boleh mundur)'}</label>
         ${o.status === 'batal' ? '<div class="pill">Dibatalkan</div>' : `<div style="display:flex;gap:8px"><select id="f_status" style="flex:1" ${locked ? 'disabled' : ''}>${Object.keys(STATUS.order).filter(k => k !== 'batal').map(k => `<option value="${k}" ${k === (o.status || 'baru') ? 'selected' : ''}>${STATUS.order[k][0]}</option>`).join('')}</select>${locked && (isAdmin() || isOwner()) ? '<button class="btn btn-sm btn-orange" id="mUnlock" type="button">🔓 Buka Kunci</button>' : ''}</div>`}
@@ -969,12 +987,48 @@
       <div class="form-actions"><button class="btn" id="mCancel">Batal</button><button class="btn btn-navy" id="mSave">Simpan Pesanan</button></div>
       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" id="mAddCust">+ Pelanggan Baru</button><button class="btn btn-sm" id="mAddRoute">+ Rute Baru</button><button class="btn btn-sm btn-orange" id="mImportSI">📥 Import SI Order</button></div>`, () => {
       $('#mCancel').onclick = closeModal;
+      /* v75: override ongkos manual terkontrol (Admin Utama/Owner) — panel isian di dalam form, data isian lain tidak hilang */
+      let pendingOverride; /* undefined = tanpa perubahan; null = kembali ke master; objek = override baru */
+      let lastCust = o.customerId || '';
+      const effOv = () => pendingOverride !== undefined ? pendingOverride : ovOf(o);
+      const updOngkosNote = () => { const el = $('#f_ongkosNote'); if (!el) return; const ov = effOv(); if (!ov) { el.innerHTML = ''; return; } const h = ov.riwayat[ov.riwayat.length - 1]; el.innerHTML = `Ongkos manual aktif — asal master: <strong>${rp(ov.asal)}</strong> · alasan terakhir: ${esc(h.alasan)} (oleh ${esc(h.oleh)})`; };
+      const mo = $('#mOngkos');
+      if (mo) mo.onclick = () => {
+        $('#ovPanel')?.remove();
+        const master = calcOngkir($('#f_cust').value, $('#f_dest').value, $('#f_armada').value).total;
+        const cur = Number($('#f_ongkos').value) || 0;
+        const div = document.createElement('div');
+        div.id = 'ovPanel'; div.className = 'card';
+        div.style.cssText = 'background:#F5F7FA;border:1px solid #FF7A00;margin-bottom:12px';
+        div.innerHTML = `<div class="section-title" style="color:#FF7A00">Ubah Ongkos Manual</div>
+          <p class="muted">Tarif Master Rute: <strong>${rp(master)}</strong> · ongkos sekarang: <strong>${rp(cur)}</strong>. Tercatat permanen (ongkos asal, ongkos baru, alasan, petugas, waktu); riwayat tidak hilang. Alasan hanya internal — tidak tampil di invoice/SJ/dokumen pelanggan.</p>
+          <div class="field"><label>Ongkos Baru (Rp) *</label><input id="ov_val" type="number" value="${cur || master || ''}"></div>
+          <div class="field"><label>Alasan Ubah (wajib — tidak bisa kosong/spasi)</label><textarea id="ov_reason" rows="2" placeholder="mis. kesepakatan khusus pelanggan"></textarea></div>
+          <div class="form-actions"><button class="btn" id="ovCancel" type="button">Batal</button><button class="btn btn-orange" id="ovSave" type="button">Terapkan Ongkos</button></div>`;
+        const actions = $('#modalBody .form-actions');
+        actions.parentNode.insertBefore(div, actions);
+        $('#ovCancel').onclick = () => div.remove();
+        $('#ovSave').onclick = () => {
+          const val = Number($('#ov_val').value) || 0;
+          const reason = $('#ov_reason').value.trim();
+          if (val <= 0) return toast('Ongkos baru wajib diisi (> 0)', true);
+          if (!reason) return toast('Alasan ubah wajib diisi — tidak bisa kosong atau cuma spasi', true);
+          const base = effOv();
+          pendingOverride = { asal: base && base.asal != null ? base.asal : master, riwayat: [...((base && base.riwayat) || []), { dari: cur, ke: val, alasan: reason, oleh: USER.name, olehId: USER.id, ts: new Date().toISOString() }] };
+          $('#f_ongkos').value = val;
+          div.remove(); updOngkosNote();
+          toast('Ongkos manual diterapkan di form — klik Simpan Pesanan untuk menyimpan');
+        };
+      };
       const custInfo = () => { const c = find('customers', $('#f_cust').value); $('#f_custinfo').innerHTML = c ? `HP: ${esc(c.phone || '-')} · Alamat: ${esc(c.address || '-')}` : ''; };
-      const matchCust = () => { const c = S.customers.find(x => norm(x.name) === norm($('#f_custname').value)); $('#f_cust').value = c ? c.id : ''; custInfo(); const cur = $('#f_rute').value; $('#f_rute').innerHTML = routeOpts($('#f_cust').value, cur); applyRoute(false); };
+      const matchCust = () => { const c = S.customers.find(x => norm(x.name) === norm($('#f_custname').value)); $('#f_cust').value = c ? c.id : ''; custInfo(); const cur = $('#f_rute').value; $('#f_rute').innerHTML = routeOpts($('#f_cust').value, cur); const changed = $('#f_cust').value !== lastCust; lastCust = $('#f_cust').value; applyRoute(changed && !!effOv()); };
       const capCheck = () => { const a = armadaByCode($('#f_armada').value); const t = parseTons($('#f_qty').value); if (a && t && t > a.maxTon) { toast('Muatan melebihi kapasitas ' + a.name + ' (max ' + a.maxTon + ' Ton)', true); return false; } return true; };
       /* force=true hanya saat rute/armada berubah (pesanan lama yang dibuka TIDAK diubah ongkosnya) */
       const recalc = (force) => { const cid = $('#f_cust').value, dest = $('#f_dest').value, arm = $('#f_armada').value; const r = calcOngkir(cid, dest, arm); const a = armadaByCode(arm); const rt = routeByName(dest, cid); const zona = rt ? rt.zona : zonaTujuan(dest); $('#f_ongkirCalc').innerHTML = `Ongkir ${arm || '(pilih armada)'}: ${rp(r.base)}<br><strong>Total: ${rp(r.total)}</strong> <span class="muted">${r.item ? '(' + esc(r.item.tujuan) + ' · ' + zona + ')' : '(rute belum dipilih / harga belum ada di Master Ongkos & Rute)'}</span>${a ? '<br><span class="muted">Kapasitas ' + a.name + ': max ' + a.maxTon + ' Ton</span>' : ''}`; if (force) $('#f_ongkos').value = r.total || ''; return r; };
-      const applyRoute = (force) => { const rt = routeByName($('#f_rute').value, $('#f_cust').value); if (rt) { $('#f_dest').value = rt.name; $('#f_origin').value = rt.origin || DEFAULT_ORIGIN; $('#f_destfull').value = rt.dest || rt.name; } else if (!$('#f_rute').value) { $('#f_dest').value = ''; } recalc(force); };
+      const applyRoute = (force) => { const rt = routeByName($('#f_rute').value, $('#f_cust').value); if (rt) { $('#f_dest').value = rt.name; $('#f_origin').value = rt.origin || DEFAULT_ORIGIN; $('#f_destfull').value = rt.dest || rt.name; } else if (!$('#f_rute').value) { $('#f_dest').value = ''; }
+        /* v75: rute/pelanggan diganti saat ongkos manual aktif -> tanya dulu, jangan diam-diam menimpa */
+        if (force && effOv()) { const master = calcOngkir($('#f_cust').value, $('#f_dest').value, $('#f_armada').value).total; const manual = Number($('#f_ongkos').value) || 0; if (master && master !== manual) { const back = confirm('Rute/pelanggan berubah saat ongkos manual aktif.\n\nOK = kembali ke tarif master rute baru (' + rp(master) + ')\nBatal = tetap ongkos manual (' + rp(manual) + ')'); if (back) { pendingOverride = null; updOngkosNote(); recalc(true); return; } recalc(false); return; } }
+        recalc(force); };
       $('#f_custname').addEventListener('change', matchCust);
       $('#f_custname').addEventListener('input', matchCust);
       $('#f_rute').addEventListener('change', () => applyRoute(true));
@@ -991,7 +1045,7 @@
         logStatus('buka-kunci', o.si || o.ref, reason);
         save(); closeModal(); orderForm(o); toast('🔓 Kunci dibuka — status bisa diubah, tercatat di Audit Log');
       };
-      custInfo(); if (isNew) applyRoute(true); else recalc(false);
+      custInfo(); updOngkosNote(); if (isNew) applyRoute(true); else recalc(false);
       /* v73: panel peringatan double — disisipkan di atas tombol form; isian tidak disentuh sama sekali */
       let dblConfirmed = null;
       const showDoubleWarn = (list, sig) => {
@@ -1040,6 +1094,9 @@
         const dblSig = custId + '|' + $('#f_date').value + '|' + norm(dest);
         if (dbl.length && dblConfirmed !== dblSig) { showDoubleWarn(dbl, dblSig); return; }
         const data = Object.assign({}, o, { id: o.id || rid('ord'), ref: si, si, date: $('#f_date').value, arrive: $('#f_arrive').value, top: Number($('#f_top').value) || 30, customerId: custId, qty: $('#f_qty').value, origin: $('#f_origin').value, dest, destFull: $('#f_destfull').value || dest, armada: arm, zona: (rtSel && rtSel.zona) || zonaTujuan(dest), status, ongkos, recipientPhone });
+        /* v75: terapkan override ongkos manual (riwayat lama tetap ada); null = kembali ke tarif master */
+        const ovFinal = pendingOverride !== undefined ? pendingOverride : ovOf(o);
+        if (ovFinal) data.ongkosOverride = ovFinal; else delete data.ongkosOverride;
         if (isNew) { stamp(data); S.orders.push(data); sjForOrder(data); }
         else {
           if (status !== o.status) logStatus('ubah-status', si, STATUS.order[o.status][0] + ' → ' + STATUS.order[status][0] + (o.unlockReason ? ' (buka kunci: ' + o.unlockReason + ')' : ''));

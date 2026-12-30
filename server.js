@@ -242,6 +242,8 @@ function clientState(user) {
     out.vehicles = out.vehicles.map(v => { const c = Object.assign({}, v); delete c.ownerName; delete c.ownerPhone; return c; });
     out.routes = out.routes.map(r => { const c = Object.assign({}, r); delete c.sewa; return c; });
     out.sj = out.sj.map(stripSewa);
+    /* v75: alasan/riwayat ubah ongkos = internal, tidak dikirim ke driver */
+    out.orders = out.orders.map(o => { const c = Object.assign({}, o); delete c.ongkosOverride; return c; });
   }
   if (user.role === 'staff') {
     /* Admin Terbatas (Karim): operasional penuh. Keuangan sensitif DITUTUP di server:
@@ -464,6 +466,20 @@ function mergeState(incoming, user, deviceId) {
       if (old.status === 'selesai' && !unlocked) return Object.assign({}, o, { status: old.status });
       if (old.status !== 'batal' && o.status !== 'batal' && (RANK[o.status] ?? -1) < (RANK[old.status] ?? -1) && !unlocked) return Object.assign({}, o, { status: old.status });
       return o;
+    });
+  }
+  /* v75: override ongkos manual HANYA Admin Utama/Owner — role lain yang memaksa lewat server DITOLAK
+     (catatan override dikembalikan ke kondisi semula; ongkos yang ikut diubah paksa juga dikembalikan). */
+  if (user.role !== 'admin' && user.role !== 'owner' && Array.isArray(out.orders)) {
+    out.orders = out.orders.map(o => {
+      const old = state.orders.find(x => x.id === o.id);
+      const c = Object.assign({}, o);
+      if (!old) { delete c.ongkosOverride; return c; }
+      if (JSON.stringify(c.ongkosOverride || null) !== JSON.stringify(old.ongkosOverride || null)) {
+        c.ongkosOverride = old.ongkosOverride;
+        if (Number(c.ongkos) !== Number(old.ongkos)) c.ongkos = old.ongkos;
+      }
+      return c;
     });
   }
   /* SJ Selesai/Terkirim tidak boleh dimundurkan (melindungi koreksi status Bos dari perangkat ber-data lama) */
