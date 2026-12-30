@@ -935,6 +935,9 @@
     $$('[data-onginfo]', root).forEach(b => b.onclick = () => ongkosInfoModal(find('orders', b.dataset.onginfo))); /* v75 */
     $$('[data-ocancel]', root).forEach(b => b.onclick = () => {
       const o = find('orders', b.dataset.ocancel);
+      const dspIds = S.dispatches.filter(x => x.orderId === o.id).map(x => x.id);
+      const paidSj = S.sj.find(s => dspIds.includes(s.dispatchId) && rentPayExists(s.id));
+      if (paidSj) return toast(rentPayBlockMsg(paidSj), true); /* v77 */
       cancelForm('Pesanan ' + (o.si || o.ref), 'Batalkan pesanan ini? Penugasan driver & surat jalan terkait yang belum selesai akan IKUT DIBATALKAN otomatis.', (reason) => {
         const r = cancelOrderCascade(b.dataset.ocancel, reason);
         go('orders'); toast(`Pesanan dibatalkan — ${r.nd} penugasan & ${r.ns} surat jalan ikut dibatalkan`);
@@ -1201,6 +1204,8 @@
     });
     $$('[data-cancel]', root).forEach(b => b.onclick = () => {
       const d = find('dispatches', b.dataset.cancel);
+      const paidSj = S.sj.find(s => s.dispatchId === d.id && rentPayExists(s.id));
+      if (paidSj) return toast(rentPayBlockMsg(paidSj), true); /* v77 */
       cancelForm('Penugasan ' + d.no, 'Batalkan penugasan ini? Surat jalan terkait yang belum selesai ikut dibatalkan.', (reason) => {
         const tag = (r) => { r.cancelReason = reason; r.cancelledBy = USER ? USER.name : ''; r.cancelledAt = new Date().toISOString(); };
         d.status = 'batal'; tag(d);
@@ -1415,6 +1420,7 @@
     $$('[data-sjcancel]', root).forEach(b => b.onclick = () => {
       const s = find('sj', b.dataset.sjcancel); if (!s) return;
       if (sjInvoices(s.id).length) return toast('SJ ini sudah ditagih di invoice — batalkan invoice-nya dulu', true);
+      if (rentPayExists(s.id)) return toast(rentPayBlockMsg(s), true); /* v77 */
       cancelForm('Surat Jalan ' + s.no, 'Batalkan surat jalan ini? Data tetap tersimpan dengan status Batal.', (reason) => {
         s.status = 'batal'; s.cancelReason = reason; s.cancelledBy = USER ? USER.name : ''; s.cancelledAt = new Date().toISOString();
         syncSewaDimukaTx(s); /* v71: mutasi dimuka ikut terbalik */
@@ -1426,6 +1432,7 @@
       if (!s) return;
       const linked = sjInvoices(id);
       if (linked.length) return toast('SJ ini ditagih di invoice ' + linked.map(i => i.no).join(', ') + ' — hapus/edit invoice-nya dulu', true);
+      if (rentPayExists(id)) return toast(rentPayBlockMsg(s), true); /* v77: tidak boleh ada transaksi kas yatim */
       if (!confirm('Hapus surat jalan ' + s.no + '? Foto/video & posisi terkait ikut dihapus.')) return;
       S.sj = S.sj.filter(x => x.id !== id); delete S.positions[id];
       S.cashTx = S.cashTx.filter(t => !(t.src === 'rentdimuka' && t.refId === id)); /* v71: mutasi dimuka ikut hilang */
@@ -1536,6 +1543,7 @@
     });
   }
   function correctSjStatus(s, ns, reason) {
+    if (ns === 'batal' && rentPayExists(s.id)) return toast(rentPayBlockMsg(s), true); /* v77 */
     const old = s.status;
     s.status = ns;
     if (ns === 'selesai') s.doneAt = new Date().toISOString();
@@ -1696,11 +1704,11 @@
   async function mediaForm(sjId) {
     const list = await DB.listMedia(sjId);
     modal('Dokumentasi Muat & Bongkar', `
-      <div class="chip-row"><button class="btn btn-sm btn-navy" id="mMuat">+ Foto/Video Muat</button><button class="btn btn-sm" id="mBongkar">+ Foto/Video Bongkar</button></div>
+      <div class="chip-row"><button class="btn btn-sm btn-navy" id="mMuat">+ Foto/Video Muat</button><button class="btn btn-sm" id="mBongkar">+ Foto/Video Bongkar</button><button class="btn btn-sm" id="mSj">+ Foto SJ (ditandatangani)</button></div>
       <input type="file" id="mFile" accept="image/*,video/*" capture="environment" class="hidden">
       <div class="thumb-grid" id="mGrid">${list.map(m => thumb(m)).join('') || '<div class="muted">Belum ada media.</div>'}</div>`, () => {
       const trigger = (momen) => { $('#mFile').dataset.momen = momen; $('#mFile').click(); };
-      $('#mMuat').onclick = () => trigger('Muat'); $('#mBongkar').onclick = () => trigger('Bongkar');
+      $('#mMuat').onclick = () => trigger('Muat'); $('#mBongkar').onclick = () => trigger('Bongkar'); $('#mSj').onclick = () => trigger('SJ'); /* v77: sumber foto SJ untuk checklist bukti */
       $('#mFile').onchange = async (e) => {
         const f = e.target.files[0]; if (!f) return;
         const kind = f.type.startsWith('video') ? 'video' : 'photo';
@@ -2751,6 +2759,10 @@
   const buktiLengkap = (r) => buktiCount(r) === 3;
   const buktiKurang = (r) => BUKTI_KEYS.filter(([k]) => !buktiOf(r)[k]).map(([, l]) => l);
   const rentAll = () => [...S.sj.filter(s => s.status !== 'batal' && sewaTotal(s) > 0).map(s => ({ kind: 'sj', rec: s, sisa: sewaSisa(s) })), ...(S.rentDebts || []).map(d => ({ kind: 'lain', rec: d, sisa: rentDebtSisa(d) }))];
+  /* v77: cegah transaksi kas yatim — SJ/penugasan/pesanan dengan pembayaran sewa tidak boleh dihapus/dibatalkan
+     sebelum pembayarannya dibatalkan lewat menu Hutang Sewa (Riwayat → Batalkan). */
+  const rentPayExists = (refId) => (S.cashTx || []).some(t => t.src === 'rent' && t.refId === refId);
+  const rentPayBlockMsg = (s) => 'SJ ' + s.no + ' sudah punya pembayaran hutang sewa (' + rp(rentPaid(s.id)) + '). Batalkan pembayarannya dulu di menu Hutang Sewa (tombol Riwayat → Batalkan), baru hapus/batalkan.';
   const rentStatus = (x) => x.sisa <= 0 ? 'lunas' : buktiLengkap(x.rec) ? 'siap' : 'menunggu';
   const RENT_STATUS_LABEL = { lunas: 'Lunas', siap: 'Siap Dilunasi', menunggu: 'Menunggu Bukti' };
   const RENT = { f: 'semua' };
@@ -2819,15 +2831,16 @@
       return `<button class="btn btn-sm" disabled title="Bukti kurang: ${esc(kurang)}">Bayar</button><span class="sub-info">Kurang: ${esc(kurang)}</span>`;
     };
     const buktiBtn = (x) => `<button class="btn btn-sm" ${x.kind === 'sj' ? 'data-rbukti' : 'data-lbukti'}="${x.rec.id}">Bukti ${buktiCount(x.rec)}/3</button>`;
+    const riwayatBtn = (x) => `<button class="btn btn-sm" ${x.kind === 'sj' ? 'data-rriwayat' : 'data-lriwayat'}="${x.rec.id}">Riwayat</button>`; /* v77 */
     const chips = [['semua', 'Semua'], ['belum', 'Belum Lunas'], ['menunggu', 'Menunggu Bukti'], ['siap', 'Siap Dilunasi'], ['lunas', 'Lunas']].map(([f, l]) => `<button class="chip ${RENT.f === f ? 'active' : ''}" data-rf="${f}">${l}</button>`).join('');
     return `<div class="toolbar" style="flex-wrap:wrap"><div class="pill">Sewa Truk Belum Lunas: ${rp(trukSisa)}</div><div class="pill">Sewa Lainnya Belum Lunas: ${rp(lainSisa)}</div><div class="pill">Total: ${rp(trukSisa + lainSisa)}</div><div class="spacer"></div><button class="btn btn-navy btn-sm" id="addRentDebt">+ Hutang Sewa Lainnya</button></div>
     <div class="toolbar" style="flex-wrap:wrap"><div class="chip-row" style="margin:0">${chips}</div></div>
     <div class="section-title" style="margin-top:10px">Sewa Truk per Surat Jalan (otomatis dari penugasan dengan sisa belum dibayar)</div>
     <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>Tanggal</th><th>No SJ</th><th>Plat</th><th>Driver</th><th>Pemilik</th><th>Rute</th><th class="r">Total Sewa</th><th class="r">Dimuka</th><th class="r">Dibayar</th><th class="r">Sisa</th><th>Status</th><th></th></tr></thead>
-    <tbody>${truk.map(x => { const s = x.rec; return `<tr><td>${fmtDate(s.date)}</td><td><strong>${esc(s.no)}</strong></td><td>${esc(s.plate || '-')}</td><td>${esc(s.driverName || '-')}</td><td>${esc(s.sewaOwner || '-')}</td><td>${esc(s.dest || '-')}</td><td class="money">${rp(sewaTotal(s))}</td><td class="money">${rp(sewaDimukaOf(s))}</td><td class="money">${rp(rentPaid(s.id))}</td><td class="money"><strong>${rp(x.sisa)}</strong></td><td>${stBadge(x.st)}</td><td><div class="row-actions">${buktiBtn(x)}${payCell(x)}</div></td></tr>`; }).join('') || '<tr><td colspan="12"><div class="empty">Tidak ada hutang sewa truk cocok filter</div></td></tr>'}</tbody></table></div>
+    <tbody>${truk.map(x => { const s = x.rec; return `<tr><td>${fmtDate(s.date)}</td><td><strong>${esc(s.no)}</strong></td><td>${esc(s.plate || '-')}</td><td>${esc(s.driverName || '-')}</td><td>${esc(s.sewaOwner || '-')}</td><td>${esc(s.dest || '-')}</td><td class="money">${rp(sewaTotal(s))}</td><td class="money">${rp(sewaDimukaOf(s))}</td><td class="money">${rp(rentPaid(s.id))}</td><td class="money"><strong>${rp(x.sisa)}</strong></td><td>${stBadge(x.st)}</td><td><div class="row-actions">${buktiBtn(x)}${riwayatBtn(x)}${payCell(x)}</div></td></tr>`; }).join('') || '<tr><td colspan="12"><div class="empty">Tidak ada hutang sewa truk cocok filter</div></td></tr>'}</tbody></table></div>
     <div class="section-title" style="margin-top:14px">Hutang Sewa Lainnya (Gudang / Kantor / Alat / Lainnya)</div>
     <div class="tbl-wrap gf-wrap gf-scroll-all gf-wrap-mobile"><table class="gf-table tbl-mobile"><thead><tr><th>Jenis</th><th>Pemilik / Vendor</th><th>Periode</th><th class="r">Nominal</th><th>Jatuh Tempo</th><th class="r">Dibayar</th><th class="r">Sisa</th><th>Status</th><th></th></tr></thead>
-    <tbody>${lain.map(x => { const d = x.rec; return `<tr><td><span class="badge b-wait">${esc(d.jenis || 'Lainnya')}</span></td><td><strong>${esc(d.vendor)}</strong></td><td>${esc(d.periode || '-')}</td><td class="money">${rp(d.nominal)}</td><td>${fmtDate(d.dueDate)}</td><td class="money">${rp(rentPaid(d.id))}</td><td class="money"><strong>${rp(x.sisa)}</strong></td><td>${stBadge(x.st)}</td><td><div class="row-actions">${buktiBtn(x)}${payCell(x)}<button class="btn btn-sm" data-ledit="${d.id}">Edit</button></div></td></tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">Tidak ada hutang sewa lainnya cocok filter</div></td></tr>'}</tbody></table></div>
+    <tbody>${lain.map(x => { const d = x.rec; return `<tr><td><span class="badge b-wait">${esc(d.jenis || 'Lainnya')}</span></td><td><strong>${esc(d.vendor)}</strong></td><td>${esc(d.periode || '-')}</td><td class="money">${rp(d.nominal)}</td><td>${fmtDate(d.dueDate)}</td><td class="money">${rp(rentPaid(d.id))}</td><td class="money"><strong>${rp(x.sisa)}</strong></td><td>${stBadge(x.st)}</td><td><div class="row-actions">${buktiBtn(x)}${riwayatBtn(x)}${payCell(x)}<button class="btn btn-sm" data-ledit="${d.id}">Edit</button></div></td></tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">Tidak ada hutang sewa lainnya cocok filter</div></td></tr>'}</tbody></table></div>
     <p class="muted" style="margin-top:8px">Pelunasan hanya bisa setelah 3 bukti diterima (foto muat, foto bongkar, foto SJ ditandatangani penerima) — berlaku semua rute termasuk lokal Lombok tanpa dimuka. Pembayaran (boleh sebagian) mengurangi saldo BCA/Kas Kecil dan sisa hutang. Kas Aman di Kas &amp; Bank otomatis berkurang sebesar total hutang sewa belum lunas.</p>`;
   };
   VIEWS.rentdebts_bind = () => {
@@ -2837,25 +2850,58 @@
     $$('#view [data-lpay]').forEach(b => b.onclick = () => rentPayForm('lain', (S.rentDebts || []).find(d => d.id === b.dataset.lpay)));
     $$('#view [data-rbukti]').forEach(b => b.onclick = () => buktiForm('sj', find('sj', b.dataset.rbukti)));
     $$('#view [data-lbukti]').forEach(b => b.onclick = () => buktiForm('lain', (S.rentDebts || []).find(d => d.id === b.dataset.lbukti)));
+    $$('#view [data-rriwayat]').forEach(b => b.onclick = () => rentHistoryForm('sj', find('sj', b.dataset.rriwayat))); /* v77 */
+    $$('#view [data-lriwayat]').forEach(b => b.onclick = () => rentHistoryForm('lain', (S.rentDebts || []).find(d => d.id === b.dataset.lriwayat)));
     $$('#view [data-ledit]').forEach(b => b.onclick = () => rentDebtForm((S.rentDebts || []).find(d => d.id === b.dataset.ledit)));
   };
   /* v74: checklist 3 bukti wajib — tandai diterima (tanggal terima) / batalkan tanda */
-  function buktiForm(kind, rec) {
+  async function buktiForm(kind, rec) {
     if (!rec) return;
+    /* v77: tampilkan foto muat/bongkar/SJ yang diupload driver — admin lihat dulu sebelum Tandai Diterima */
+    const media = kind === 'sj' ? await DB.listMedia(rec.id) : [];
+    const photoFor = (k) => media.filter(m => norm(m.momen) === k && m.kind !== 'video');
+    const thumbs = (k) => {
+      const list = photoFor(k);
+      if (!list.length) return '<span class="muted">Belum ada foto dari driver</span>';
+      return `<div class="thumb-grid" style="margin:0">${list.map(m => `<div class="thumb" data-bzoom="${m.id}" style="cursor:pointer" title="Klik untuk lihat besar"><img src="${m.url}"></div>`).join('')}</div>`;
+    };
     const title = kind === 'sj' ? 'Bukti — Sewa Truk ' + rec.no : 'Bukti — Sewa ' + (rec.jenis || 'Lainnya') + ' ' + rec.vendor;
     const sisa = kind === 'sj' ? sewaSisa(rec) : rentDebtSisa(rec);
     const st = sisa <= 0 ? 'lunas' : buktiLengkap(rec) ? 'siap' : 'menunggu';
     const rows = BUKTI_KEYS.map(([k, label]) => {
       const at = buktiOf(rec)[k];
-      return `<tr><td>${label}</td><td>${at ? '<span class="badge b-lunas">Diterima ' + fmtDate(at) + '</span>' : '<span class="badge b-belum">Belum diterima</span>'}</td><td>${at ? '<button class="btn btn-sm" data-bundo="' + k + '">Batalkan Tanda</button>' : '<button class="btn btn-sm btn-navy" data-bmark="' + k + '">Tandai Diterima</button>'}</td></tr>`;
+      return `<tr><td>${label}</td><td>${thumbs(k)}</td><td>${at ? '<span class="badge b-lunas">Diterima ' + fmtDate(at) + '</span>' : '<span class="badge b-belum">Belum diterima</span>'}</td><td>${at ? '<button class="btn btn-sm" data-bundo="' + k + '">Batalkan Tanda</button>' : '<button class="btn btn-sm btn-navy" data-bmark="' + k + '">Tandai Diterima</button>'}</td></tr>`;
     }).join('');
     modal(title, `
-      <p class="muted">Status: <strong>${RENT_STATUS_LABEL[st]}</strong> · Sisa: <strong>${rp(sisa)}</strong>. Pelunasan hanya bisa setelah 3 bukti diterima.</p>
-      <div class="tbl-wrap" style="min-width:0"><table style="min-width:0"><thead><tr><th>Bukti wajib</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="muted">Status: <strong>${RENT_STATUS_LABEL[st]}</strong> · Sisa: <strong>${rp(sisa)}</strong>. Pelunasan hanya bisa setelah 3 bukti diterima. Periksa foto dari driver di bawah sebelum menandai diterima.</p>
+      <div class="tbl-wrap" style="min-width:0"><table style="min-width:0"><thead><tr><th>Bukti wajib</th><th>Foto driver</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div id="buktiBig" style="display:none;margin-top:10px;text-align:center"><img id="buktiBigImg" style="max-width:100%;border:1px solid #FF7A00"><div class="muted" style="margin-top:4px">Klik gambar untuk menutup</div></div>
       <div class="form-actions"><button class="btn" id="mCancel">Tutup</button></div>`, () => {
       $('#mCancel').onclick = () => { closeModal(); go('rentdebts'); };
+      $$('#modalBody [data-bzoom]').forEach(t => t.onclick = () => { const m = media.find(x => x.id === t.dataset.bzoom); if (!m) return; $('#buktiBigImg').src = m.url; $('#buktiBig').style.display = 'block'; });
+      $('#buktiBigImg').onclick = () => { $('#buktiBig').style.display = 'none'; };
       $$('#modalBody [data-bmark]').forEach(b => b.onclick = () => { rec.bukti = Object.assign({}, buktiOf(rec)); rec.bukti[b.dataset.bmark] = today(); save(); buktiForm(kind, rec); });
       $$('#modalBody [data-bundo]').forEach(b => b.onclick = () => { rec.bukti = Object.assign({}, buktiOf(rec)); rec.bukti[b.dataset.bundo] = ''; save(); buktiForm(kind, rec); });
+    });
+  }
+  /* v77: riwayat pembayaran hutang sewa per SJ/vendor + Batalkan (saldo kas/bank kembali, sisa hutang bertambah) */
+  function rentHistoryForm(kind, rec) {
+    if (!rec) return;
+    const pays = (S.cashTx || []).filter(t => t.src === 'rent' && t.refId === rec.id).slice().reverse();
+    const label = kind === 'sj' ? 'Sewa Truk ' + rec.no + (rec.sewaOwner ? ' — ' + rec.sewaOwner : '') : 'Sewa ' + (rec.jenis || 'Lainnya') + ' — ' + rec.vendor;
+    const rows = pays.map(t => `<tr><td>${fmtDate(t.date)}</td><td class="money">${rp(t.amount)}</td><td>${esc(cashAccName(t.accountId))}</td><td>${esc(t.ref || '-')}</td><td><button class="btn btn-sm btn-danger" data-rpayundo="${t.id}">Batalkan</button></td></tr>`).join('');
+    modal('Riwayat Pembayaran — ' + label, `
+      <p class="muted">Total dibayar: <strong>${rp(rentPaid(rec.id))}</strong>${kind === 'sj' ? ' · Bayar dimuka (dicatat di penugasan): ' + rp(sewaDimukaOf(rec)) : ''}. Membatalkan pembayaran mengembalikan saldo kas/bank dan menambah sisa hutang (status bisa kembali ke Siap Dilunasi / Menunggu Bukti).</p>
+      <div class="tbl-wrap" style="min-width:0"><table style="min-width:0"><thead><tr><th>Tanggal</th><th>Nominal</th><th>Akun</th><th>Ref</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5"><div class="empty">Belum ada pembayaran pelunasan</div></td></tr>'}</tbody></table></div>
+      <div class="form-actions"><button class="btn" id="mCancel">Tutup</button></div>`, () => {
+      $('#mCancel').onclick = () => { closeModal(); go('rentdebts'); };
+      $$('#modalBody [data-rpayundo]').forEach(b => b.onclick = () => {
+        const t = S.cashTx.find(x => x.id === b.dataset.rpayundo); if (!t) return;
+        if (!confirm('Batalkan pembayaran ' + rp(t.amount) + ' tanggal ' + fmtDate(t.date) + '? Saldo ' + cashAccName(t.accountId) + ' dikembalikan.')) return;
+        S.cashTx = S.cashTx.filter(x => x.id !== t.id);
+        logStatus('batal-bayar-sewa', label, 'Pembayaran hutang sewa ' + rp(t.amount) + ' tanggal ' + t.date + ' dibatalkan oleh ' + (USER ? USER.name : '') + ' — saldo ' + cashAccName(t.accountId) + ' dikembalikan, sisa hutang bertambah');
+        save(); rentHistoryForm(kind, rec); toast('Pembayaran dibatalkan — saldo ' + cashAccName(t.accountId) + ' kembali');
+      });
     });
   }
   function rentPayForm(kind, rec) {

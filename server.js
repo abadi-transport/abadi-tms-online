@@ -1076,6 +1076,41 @@ function fixKasInv007010() {
   console.log('Perbaikan Kas v70 (1x, ' + moved + ' mutasi, Rp ' + total + '): ' + changes.join(' | '));
 }
 
+/* ---------- v77: bersihkan 2 transaksi kas yatim pembayaran sewa hasil tes (1x, perintah Bos 31 Des 2026, koreksi) ----------
+   Data operasional SJ-20261231-116 (GAFUR) DAN SJ-20261230-115 (SAHLAN, penugasan TOMI) sudah dihapus manual,
+   tapi mutasi pelunasan sewanya (masing-masing Rp 600.000 dari BANK BCA) tertinggal. Keduanya hasil tes.
+   Yang dihapus HANYA mutasi src 'rent'/'rentdimuka' yang: (1) keterangannya menyebut SJ-20261231-116 atau
+   SJ-20261230-115, DAN (2) refId-nya sudah tidak ada di sj maupun rentDebts. Saldo BCA kembali Rp 51.861.600.
+   SEKALIAN audit (LAPOR SAJA, TIDAK hapus): transaksi kas otomatis lain (src payment/expense/debt/rent/rentdimuka)
+   yang modul asalnya sudah tidak ada — daftarnya dicatat di Catatan Aktivitas untuk ditinjau Bos.
+   Bila tidak ada yang dibersihkan & tidak ada yatim lain, server tidak menulis apa pun. */
+function fixSewaYatim77() {
+  if (state.fix_sewa_yatim77_done) return;
+  const sjIds = new Set((state.sj || []).map(s => s.id));
+  const rdIds = new Set((state.rentDebts || []).map(d => d.id));
+  const yatim = (state.cashTx || []).filter(t => (t.src === 'rent' || t.src === 'rentdimuka') && /SJ-20261231-116|SJ-20261230-115/.test(t.note || '') && !sjIds.has(t.refId) && !rdIds.has(t.refId));
+  /* audit yatim lain: sumber otomatis hilang — dilaporkan, TIDAK dihapus */
+  const collIds = { payments: new Set((state.payments || []).map(x => x.id)), expenses: new Set((state.expenses || []).map(x => x.id)), debts: new Set((state.debts || []).map(x => x.id)) };
+  const yatimLain = (state.cashTx || []).filter(t => {
+    if (!t.src || yatim.includes(t)) return false;
+    if (t.src === 'rent') return !sjIds.has(t.refId) && !rdIds.has(t.refId);
+    if (t.src === 'rentdimuka') return !sjIds.has(t.refId);
+    const coll = { payment: 'payments', expense: 'expenses', debt: 'debts' }[t.src];
+    return coll ? !collIds[coll].has(t.refId) : false;
+  });
+  if (!yatim.length && !yatimLain.length) return; /* tidak ada apa-apa — jangan tulis apa pun (data & suite lama tak tersentuh) */
+  let total = 0;
+  yatim.forEach(t => { total += Number(t.amount) || 0; });
+  if (yatim.length) state.cashTx = (state.cashTx || []).filter(t => !yatim.includes(t));
+  state.fix_sewa_yatim77_done = true;
+  const accName = id => ((state.cashAccounts || []).find(a => a.id === id) || {}).name || id;
+  const daftar = yatimLain.map(t => (t.date || '?') + ' Rp ' + (Number(t.amount) || 0).toLocaleString('id-ID') + ' ' + accName(t.accountId) + ' — ' + (t.note || '(tanpa keterangan)') + ' [src:' + t.src + ', refId ' + t.refId + ' tidak ditemukan]');
+  if (!Array.isArray(state.statusLog)) state.statusLog = [];
+  state.statusLog.push({ id: 'slog_sewayatim77_' + Date.now(), ts: new Date().toISOString(), user: 'Sistem (pembersihan kas yatim sewa + audit, perintah Bos 31 Des 2026)', action: 'fix-sewa-yatim77', ref: 'SJ-20261231-116 & SJ-20261230-115', reason: (yatim.length ? 'Dihapus ' + yatim.length + ' mutasi yatim pembayaran sewa hasil tes (SJ-20261231-116 GAFUR & SJ-20261230-115 SAHLAN) total Rp ' + total.toLocaleString('id-ID') + ' — saldo akun terkait kembali. ' : 'Tidak ada mutasi yatim SJ-116/115 yang dihapus. ') + (yatimLain.length ? 'Audit: ' + yatimLain.length + ' transaksi kas otomatis LAIN yang modul asalnya sudah tidak ada (TIDAK dihapus, perlu ditinjau): ' + daftar.join(' | ') : 'Audit: tidak ada transaksi kas otomatis yatim lain.') });
+  persist();
+  console.log('v77 pembersihan kas yatim sewa (1x): ' + yatim.length + ' mutasi dihapus (Rp ' + total + '), ' + yatimLain.length + ' yatim lain dilaporkan');
+}
+
 /* ---------- boot ---------- */
 (async () => {
   if (SB_MODE) {
@@ -1091,7 +1126,7 @@ function fixKasInv007010() {
       const mrows = await sb('/rest/v1/app_media?select=meta', 'GET');
       if (Array.isArray(mrows)) mediaMeta = mrows.map(r => r.meta).filter(Boolean);
       const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman(); fixKasInv007010();
+      migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman(); fixKasInv007010(); fixSewaYatim77();
       if (!row) persist();
     } catch (e) { console.error('Gagal memuat dari Supabase:', e.message); process.exit(1); }
   } else {
@@ -1103,7 +1138,7 @@ function fixKasInv007010() {
     chats = fileRead('chats.json', {});
     mediaMeta = fileRead('media.json', []);
     const base = seed(); for (const k in base) if (!(k in state)) state[k] = base[k];
-    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman(); fixKasInv007010();
+    migrate(); migrate6(); migrate8(); migrate9(); cleanupM10(); statusTerkirim43(); fixRekon25Des(); migrateSecurity(); migrateRevokeKarim(); fixKasPinjaman(); fixKasInv007010(); fixSewaYatim77();
     if (!s) persist();
   }
   server.listen(PORT, HOST, () => console.log('Abadi Transport Online jalan di http://' + HOST + ':' + PORT));
